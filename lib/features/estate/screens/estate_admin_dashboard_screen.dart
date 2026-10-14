@@ -1,1225 +1,695 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../notifications/notification_bell_button.dart';
-import '../../auth/auth_flow.dart';
+import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../../core/constants/enums.dart';
-import '../models/estate_models.dart';
+import '../../auth/auth_flow.dart';
+import '../../notifications/notification_bell_button.dart';
+import '../../profile/widgets/profile_tab.dart';
+import '../data/estate_api.dart';
+import '../data/estate_models.dart';
 import '../widgets/create_estate_user_sheet.dart';
-import 'invite_visitor_screen.dart';
-import 'property_blocks_screen.dart';
-import '../../super_admin/models/super_admin_models.dart';
+import '../widgets/estate_ui.dart';
+import '../widgets/visitor_pass_sheet.dart';
+import 'estate_notices_screen.dart';
+import 'issue_pass_screen.dart';
+import 'streets_houses_screen.dart';
 
+/// The estate admin's console: numbers for the whole estate, residents,
+/// approvals, the full gate log (who issued each code and which officer
+/// handled it), the security team, and estate settings.
 class EstateAdminDashboardScreen extends StatefulWidget {
-  final int initialIndex;
-
-  const EstateAdminDashboardScreen({super.key, this.initialIndex = 0});
+  const EstateAdminDashboardScreen({super.key});
 
   @override
   State<EstateAdminDashboardScreen> createState() => _EstateAdminDashboardScreenState();
 }
 
 class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen> {
-  late int _currentIndex;
+  static const _memberFilters = {'Active': 'active', 'Suspended': 'suspended', 'Rejected': 'rejected'};
+  static const _logFilters = {
+    'All': (null, null),
+    'Entries': ('entry', 'success'),
+    'Exits': ('exit', 'success'),
+    'Refused': (null, 'denied'),
+  };
 
-  // Residents search & filter state
-  final _residentSearchController = TextEditingController();
-  String _residentSearchQuery = '';
-  String _selectedBlockFilter = 'All';
+  int _currentIndex = 0;
+  EstateDashboard? _dashboard;
+  Object? _dashboardError;
+  int _version = 0;
 
-  // Approvals search & filter state
-  final _approvalSearchController = TextEditingController();
-  String _approvalSearchQuery = '';
-  String _selectedApprovalFilter = 'Pending';
+  String _residentFilter = 'Active';
+  String _residentSearch = '';
+  String _logFilter = 'All';
+  String _logSearch = '';
+  Timer? _debounce;
 
-  // Logs search & filter state
-  final _logsSearchController = TextEditingController();
-  String _logsSearchQuery = '';
-  String _selectedLogFilter = 'All';
+  List<EstateMember>? _pending;
+  List<ChangeRequest>? _changeRequests;
+  Object? _approvalsError;
+  final Set<int> _deciding = {};
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _refresh();
   }
 
   @override
   void dispose() {
-    _residentSearchController.dispose();
-    _approvalSearchController.dispose();
-    _logsSearchController.dispose();
+    _debounce?.cancel();
     super.dispose();
   }
 
-  void _showActivationGatedDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
-            Icon(Icons.shield_outlined, color: AppColors.pending, size: 24),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Super Admin Activation Required',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: const Text(
-          'Your Estate Admin account is awaiting review and activation by the Super Admin.\n\nResident onboarding and registration approvals remain locked until Emerald Court Estate is officially activated in the Super Admin oversight portal.',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandRed,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Understood'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _refresh() async {
+    await Future.wait([_loadDashboard(), _loadApprovals()]);
   }
 
-  Widget _buildPendingActivationBanner({required String entityName}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.pending.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppColors.pending.withValues(alpha: 0.4),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: AppColors.pending,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Account Pending Super Admin Activation',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13.5,
-                    color: AppColors.pending,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '$entityName is awaiting activation from the Super Admin. Resident onboarding & registration approvals are gated until activated.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showCreateUserSheet(BuildContext context) async {
-    if (!SuperAdminService.instance.isOrganizationActivated('Emerald Court Estate')) {
-      _showActivationGatedDialog(context);
-      return;
+  Future<void> _loadDashboard() async {
+    try {
+      final dashboard = await EstateApi.instance.dashboard();
+      if (mounted) {
+        setState(() {
+          _dashboard = dashboard;
+          _dashboardError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _dashboardError = error);
     }
-    final createdName = await CreateEstateUserSheet.show(context);
-    if (createdName == null || !context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Account for $createdName created successfully.'),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.success,
-      ),
-    );
   }
 
-  void _openIssueCode(BuildContext context) {
-    if (!SuperAdminService.instance.isOrganizationActivated('Emerald Court Estate')) {
-      _showActivationGatedDialog(context);
-      return;
+  Future<void> _loadApprovals() async {
+    try {
+      final results = await Future.wait([EstateApi.instance.pendingRegistrations(), EstateApi.instance.changeRequests()]);
+      if (mounted) {
+        setState(() {
+          _pending = results[0] as List<EstateMember>;
+          _changeRequests = results[1] as List<ChangeRequest>;
+          _approvalsError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _approvalsError = error);
     }
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const InviteVisitorScreen(issuedByAdmin: true)),
-    );
   }
 
-  void _openStreetsAndHouses(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const PropertyBlocksScreen()),
-    );
+  void _changed() {
+    setState(() => _version++);
+    _refresh();
   }
 
-  Widget _buildQuickAction({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: OutlinedButton.icon(
-        icon: Icon(icon, size: 18, color: AppColors.brandRed),
-        label: Text(
-          label,
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 46),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-        onPressed: onTap,
-      ),
-    );
+  void _debounced(void Function() apply) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(apply);
+    });
   }
 
-  // One gate record: who issued the code and which officer handled it
-  Widget _buildGateLogCard(EstateActivityLogModel log) {
-    final Color color;
-    final IconData icon;
-    final String badge;
-    if (log.isDenied) {
-      color = AppColors.error;
-      icon = Icons.block_rounded;
-      badge = 'DENIED';
-    } else if (log.isExit) {
-      color = AppColors.neutral;
-      icon = Icons.logout_rounded;
-      badge = 'EXIT';
-    } else {
-      color = AppColors.success;
-      icon = Icons.login_rounded;
-      badge = log.actionType.toUpperCase();
-    }
+  Future<void> _open(Widget screen) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    _changed();
+  }
 
-    Widget detailRow(String label, String value) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 82,
-              child: Text(
-                label,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
+  Future<void> _createUser({bool security = false}) async {
+    if (await showCreateEstateUserSheet(context, security: security)) _changed();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Approvals and member actions
+  // ---------------------------------------------------------------------------
+
+  Future<void> _review(EstateMember member, String status) async {
+    if (status != 'active') {
+      final verb = status == 'rejected' ? 'Reject' : 'Suspend';
+      final sure = await confirmAction(
+        context,
+        title: '$verb ${member.fullName}?',
+        message: status == 'rejected'
+            ? 'Their registration will be refused and they will be told.'
+            : 'They will be signed out and cannot use this estate account until you reactivate it.',
+        confirmLabel: verb,
       );
+      if (!sure) return;
     }
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 18),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          log.visitorName,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        log.time,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      log.tokenCode.isNotEmpty ? '$badge • ${log.tokenCode}' : badge,
-                      style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  detailRow(
-                    'Visiting',
-                    log.houseAddress.isNotEmpty
-                        ? '${log.hostName} • ${log.houseAddress}'
-                        : log.hostName,
-                  ),
-                  if (log.createdBy.isNotEmpty) detailRow('Created by', log.createdBy),
-                  detailRow(
-                    log.isDenied ? 'Denied by' : (log.isGateEvent ? 'Approved by' : 'Handled by'),
-                    log.securityOfficer,
-                  ),
-                  if (log.note.isNotEmpty) detailRow('Reason', log.note),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    setState(() => _deciding.add(member.id));
+    try {
+      await EstateApi.instance.reviewRegistration(member.id, status);
+      if (!mounted) return;
+      showSuccessSnack(
+        context,
+        switch (status) {
+          'active' => '${member.fullName} is approved and can now sign in.',
+          'rejected' => '${member.fullName}\'s registration was rejected.',
+          _ => '${member.fullName} was suspended.',
+        },
+      );
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _deciding.remove(member.id));
+    }
   }
 
-  // --- TAB 0: OVERVIEW ---
-  Widget _buildOverviewTab(EstateService service) {
-    final pendingApprovals = service.residents.where((r) => r.status == AccountStatus.pending).toList();
-    final activePassCount = service.passes.where((p) => p.status == AccountStatus.active).length;
-    final insideCount = service.passes.where((p) => p.status == AccountStatus.approved).length;
+  Future<void> _decideChange(ChangeRequest request, bool approve) async {
+    setState(() => _deciding.add(-request.membershipId));
+    try {
+      await EstateApi.instance.decideChangeRequest(request.membershipId, approve: approve);
+      if (!mounted) return;
+      showSuccessSnack(context, approve ? '${request.fullName} has moved to ${request.to}.' : 'The move was refused.');
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _deciding.remove(-request.membershipId));
+    }
+  }
 
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-
-          if (!SuperAdminService.instance.isOrganizationActivated('Emerald Court Estate'))
-            _buildPendingActivationBanner(entityName: 'Emerald Court Estate'),
-
-          // Header Banner
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border, width: 0.9),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Emerald Court Estate',
-                        style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Control Center Active • 2 Gates Live',
-                              style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandRed,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Estate Admin',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Metric Counters (Overflow-proof rows of reusable StatsCards)
-          Row(
+  Future<void> _memberDetails(EstateMember member) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Users',
-                  value: '${service.userCount}',
-                  trendText: 'Active',
-                  subtext: 'Residents & security',
-                  onTap: () => setState(() => _currentIndex = 1),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Gate Entries',
-                  value: '${service.entryCount}',
-                  trendText: 'View All',
-                  trendColor: AppColors.success,
-                  subtext: 'Issuer & gate officer',
-                  onTap: () => setState(() => _currentIndex = 3),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Streets',
-                  value: '${service.streets.length}',
-                  trendText: 'Manage',
-                  trendColor: AppColors.neutral,
-                  subtext: 'Uploaded by admin',
-                  onTap: () => _openStreetsAndHouses(context),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Houses',
-                  value: '${service.houses.length}',
-                  trendText: 'Manage',
-                  trendColor: AppColors.neutral,
-                  subtext: '${service.occupiedHouseCount} occupied',
-                  onTap: () => _openStreetsAndHouses(context),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Inside Estate',
-                  value: '$insideCount',
-                  trendText: 'Live Guests',
-                  trendColor: AppColors.success,
-                  onTap: () => setState(() => _currentIndex = 3),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Active Passes',
-                  value: '$activePassCount',
-                  trendText: 'Tokens',
-                  trendColor: AppColors.neutral,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Admin quick actions
-          Row(
-            children: [
-              _buildQuickAction(
-                icon: Icons.qr_code_rounded,
-                label: 'Issue Code',
-                onTap: () => _openIssueCode(context),
-              ),
-              const SizedBox(width: 10),
-              _buildQuickAction(
-                icon: Icons.person_add_rounded,
-                label: 'Create User',
-                onTap: () => _showCreateUserSheet(context),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-
-          // Shortcut to the Approvals page when registrations are waiting
-          if (pendingApprovals.isNotEmpty) ...[
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => setState(() => _currentIndex = 2),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.pending.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.pending.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.how_to_reg_rounded, color: AppColors.pending, size: 22),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${pendingApprovals.length} resident registration${pendingApprovals.length == 1 ? '' : 's'} awaiting review',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Tap to open Approvals',
-                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(Icons.chevron_right_rounded, color: AppColors.pending),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-          ],
-
-          // Real-time access event preview (Matching Image 3 Mockup)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Expanded(
-                child: Text(
-                  'LIVE GATE ACTIVITY STREAM',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.8,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _currentIndex = 3),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'View All',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.brandRed,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          ...service.logs.take(3).map((log) {
-            final isEntry = !log.isDenied && !log.isExit;
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border, width: 0.9),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              Row(
                 children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(
-                      color: isEntry ? AppColors.success : AppColors.brandRed,
-                      shape: BoxShape.circle,
-                    ),
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: AppColors.brandRed.withValues(alpha: 0.15),
+                    child: Text(member.initials, style: const TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold)),
                   ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          log.visitorName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          log.createdBy.isNotEmpty
-                              ? 'By ${log.createdBy} • Gate: ${log.securityOfficer}'
-                              : 'Host: ${log.hostName} • ${log.securityOfficer}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        Text(member.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        Text(member.roleLabel, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5)),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    log.time,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
+                  _statusBadge(member.status),
                 ],
               ),
-            );
-          }),
-
-          const SizedBox(height: 24),
-        ],
+              const SizedBox(height: 16),
+              _detail(Icons.alternate_email_rounded, member.email),
+              if (member.phone != null) _detail(Icons.phone_android_rounded, member.phone!),
+              if (member.house != null) _detail(Icons.home_outlined, member.house!.label),
+              if (member.assignedGate != null) _detail(Icons.door_front_door_outlined, member.assignedGate!),
+              if (member.shift != null) _detail(Icons.schedule_rounded, member.shift!),
+              _detail(Icons.login_rounded, member.lastLoginAt == null ? 'Never signed in' : 'Last sign-in ${formatMoment(member.lastLoginAt!)}'),
+              const SizedBox(height: 16),
+              if (member.isSecurity && member.status == 'active')
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _editPosting(member);
+                  },
+                  icon: const Icon(Icons.edit_location_alt_rounded),
+                  label: const Text('Change Gate or Shift'),
+                ),
+              const SizedBox(height: 8),
+              if (member.status == 'active')
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _review(member, 'suspended');
+                  },
+                  icon: const Icon(Icons.pause_circle_outline_rounded, color: AppColors.error),
+                  label: const Text('Suspend', style: TextStyle(color: AppColors.error)),
+                  style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.error)),
+                )
+              else if (member.status == 'suspended' || member.status == 'rejected' || member.status == 'pending')
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _review(member, 'active');
+                  },
+                  icon: const Icon(Icons.check_circle_outline_rounded),
+                  label: Text(member.status == 'suspended' ? 'Reactivate' : 'Approve'),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  // --- TAB 1: RESIDENTS DIRECTORY ---
-  Widget _buildResidentsTab(EstateService service) {
-    final filtered = service.residents.where((r) {
-      final query = _residentSearchQuery.toLowerCase();
-      final matchesQuery = r.fullName.toLowerCase().contains(query) ||
-          r.houseNumber.toLowerCase().contains(query) ||
-          r.phone.toLowerCase().contains(query);
+  Future<void> _editPosting(EstateMember member) async {
+    final gate = TextEditingController(text: member.assignedGate ?? '');
+    final shift = TextEditingController(text: member.shift ?? '');
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Post ${member.fullName}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: gate, decoration: const InputDecoration(labelText: 'Gate', hintText: 'e.g. Main Gate')),
+            const SizedBox(height: 10),
+            TextField(controller: shift, decoration: const InputDecoration(labelText: 'Shift', hintText: 'e.g. Night 7pm – 7am')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (save != true) return;
+    try {
+      await EstateApi.instance.postSecurity(member.id, gate: gate.text, shift: shift.text);
+      if (!mounted) return;
+      showSuccessSnack(context, '${member.fullName}\'s posting was updated.');
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    }
+  }
 
-      if (!matchesQuery) return false;
+  // ---------------------------------------------------------------------------
+  // Tabs
+  // ---------------------------------------------------------------------------
 
-      if (_selectedBlockFilter != 'All' && r.block != _selectedBlockFilter) {
-        return false;
-      }
-      return true;
-    }).toList();
+  Widget _buildOverviewTab() {
+    final dashboard = _dashboard;
+    final estate = AccountService.instance.activeMembership?.organization.name ?? 'Your estate';
+    final waiting = (dashboard?.pendingApprovals ?? 0) + (dashboard?.pendingChangeRequests ?? 0);
+    String n(int Function(EstateDashboard) of) => dashboard == null ? '–' : '${of(dashboard)}';
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
+          Text(estate, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+          const SizedBox(height: 2),
+          const Text('Estate overview', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _residentSearchController,
-            hintText: 'Search resident, unit, phone...',
-            onChanged: (v) => setState(() => _residentSearchQuery = v),
-            filterChips: ['All', ...service.streets],
-            selectedFilter: _selectedBlockFilter,
-            onFilterSelected: (b) => setState(() => _selectedBlockFilter = b),
-          ),
-          const SizedBox(height: 16),
+          if (waiting > 0) ...[
+            Material(
+              color: AppColors.pending.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                onTap: () => setState(() => _currentIndex = 2),
+                leading: const Icon(Icons.how_to_reg_rounded, color: AppColors.pending),
+                title: Text(
+                  '$waiting request${waiting == 1 ? '' : 's'} waiting for you',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.pending),
+                ),
+                subtitle: const Text('New registrations and house moves', style: TextStyle(fontSize: 12)),
+                trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.pending),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (dashboard == null && _dashboardError != null)
+            EmptyState.error(_dashboardError!, onRetry: _refresh)
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: StatsCard(
+                    label: 'Users',
+                    value: n((d) => d.users),
+                    subtext: dashboard == null ? null : '${dashboard.residents} residents • ${dashboard.security} security',
+                    onTap: () => setState(() => _currentIndex = 1),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Gate Entries',
+                    value: n((d) => d.entriesToday),
+                    subtext: dashboard == null ? 'Today' : 'Today • ${dashboard.entriesTotal} in total',
+                    onTap: () => setState(() => _currentIndex = 3),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: StatsCard(
+                    label: 'Streets',
+                    value: n((d) => d.streets),
+                    subtext: 'Added by you',
+                    onTap: () => _open(const StreetsHousesScreen()),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Houses',
+                    value: n((d) => d.houses),
+                    subtext: dashboard == null ? null : '${dashboard.occupiedHouses} occupied',
+                    onTap: () => _open(const StreetsHousesScreen()),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: StatsCard(
+                    label: 'Inside Estate',
+                    value: n((d) => d.insideNow),
+                    valueColor: AppColors.success,
+                    subtext: 'Visitors right now',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Active Codes',
+                    value: n((d) => d.activePasses),
+                    subtext: dashboard == null ? null : '${dashboard.deniedToday} refused today',
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 22),
+          const SectionLabel('QUICK ACTIONS'),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Text(
-                  '${filtered.length} RESIDENTS REGISTERED',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary, letterSpacing: 0.8),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.person_add_rounded, size: 16),
-                label: const Text('Create User', style: TextStyle(fontSize: 12)),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  minimumSize: const Size(0, 32),
-                ),
-                onPressed: () => _showCreateUserSheet(context),
-              ),
+              Expanded(child: _quickAction(Icons.qr_code_2_rounded, 'Issue Code', () => _open(const IssuePassScreen()))),
+              const SizedBox(width: 10),
+              Expanded(child: _quickAction(Icons.person_add_alt_1_rounded, 'Create User', () => _createUser())),
             ],
           ),
           const SizedBox(height: 10),
-          Expanded(
-            child: filtered.isEmpty
-                ? const Center(child: Text('No residents match your search.', style: TextStyle(color: AppColors.textMuted)))
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final resident = filtered[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          leading: CircleAvatar(
-                            backgroundColor: AppColors.primaryGold.withValues(alpha: 0.12),
-                            child: Text(
-                              resident.fullName.isNotEmpty ? resident.fullName[0].toUpperCase() : 'R',
-                              style: const TextStyle(color: AppColors.primaryGold, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          title: Text(resident.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text('${resident.block}, ${resident.houseNumber} • ${resident.phone}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-                          trailing: StatusBadge.fromStatus(resident.status),
-                        ),
-                      );
-                    },
-                  ),
+          Row(
+            children: [
+              Expanded(child: _quickAction(Icons.add_road_rounded, 'Streets & Houses', () => _open(const StreetsHousesScreen()))),
+              const SizedBox(width: 10),
+              Expanded(child: _quickAction(Icons.campaign_rounded, 'Notices', () => _open(const EstateNoticesScreen(canManage: true)))),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmRejectResident(BuildContext context, ResidentModel resident) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Reject Registration',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-        ),
-        content: Text(
-          'Reject the registration for ${resident.fullName} (${resident.block}, ${resident.houseNumber})?',
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              minimumSize: const Size(80, 36),
+          const SizedBox(height: 24),
+          SectionLabel(
+            'RECENT VISITOR CODES',
+            trailing: TextButton(
+              onPressed: () => setState(() => _currentIndex = 3),
+              child: const Text('Gate Log', style: TextStyle(fontSize: 12, color: AppColors.brandRed, fontWeight: FontWeight.bold)),
             ),
-            onPressed: () {
-              EstateService.instance.rejectResident(resident.id);
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Registration for ${resident.fullName} rejected.'),
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: AppColors.error,
-                ),
-              );
-            },
-            child: const Text('Reject'),
           ),
-        ],
-      ),
-    );
-  }
-
-  void _approveResident(BuildContext context, ResidentModel resident) {
-    if (!SuperAdminService.instance.isOrganizationActivated('Emerald Court Estate')) {
-      _showActivationGatedDialog(context);
-      return;
-    }
-    EstateService.instance.approveResident(resident.id);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${resident.fullName} approved and activated.'),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.success,
-      ),
-    );
-  }
-
-  // --- TAB 2: RESIDENT REGISTRATION APPROVALS ---
-  Widget _buildApprovalsTab(EstateService service) {
-    const statusForFilter = {
-      'Pending': AccountStatus.pending,
-      'Approved': AccountStatus.active,
-      'Rejected': AccountStatus.rejected,
-    };
-    final pendingCount = service.residents.where((r) => r.status == AccountStatus.pending).length;
-
-    final filtered = service.residents.where((r) {
-      if (r.status != statusForFilter[_selectedApprovalFilter]) return false;
-      final query = _approvalSearchQuery.toLowerCase();
-      return r.fullName.toLowerCase().contains(query) ||
-          r.block.toLowerCase().contains(query) ||
-          r.houseNumber.toLowerCase().contains(query) ||
-          r.phone.toLowerCase().contains(query);
-    }).toList();
-
-    Widget contactRow(IconData icon, String value) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Row(
-          children: [
-            Icon(icon, size: 13, color: AppColors.textMuted),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                value,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          if (dashboard != null && dashboard.recentPasses.isEmpty)
+            const EmptyState(icon: Icons.qr_code_2_rounded, title: 'No visitor codes yet', message: 'Codes created by residents and by you appear here.')
+          else if (dashboard != null)
+            ...dashboard.recentPasses.map(
+              (pass) => PassTile(
+                pass: pass,
+                showHouse: true,
+                onTap: () async {
+                  if (await showVisitorPassSheet(context, pass, canRevoke: true)) _changed();
+                },
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickAction(IconData icon, String label, VoidCallback onTap) {
+    return Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+          child: Column(
+            children: [
+              Icon(icon, color: AppColors.brandRed, size: 26),
+              const SizedBox(height: 8),
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5), textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _memberTile(EstateMember member, {Widget? trailing}) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: () => _memberDetails(member),
+        leading: CircleAvatar(
+          backgroundColor: AppColors.brandRed.withValues(alpha: 0.13),
+          child: Text(member.initials, style: const TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold)),
+        ),
+        title: Text(member.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(
+          member.isSecurity
+              ? [member.assignedGate ?? 'No gate set', member.shift ?? 'No shift set'].join(' • ')
+              : (member.house?.label ?? member.email),
+          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        trailing: trailing ?? _statusBadge(member.status),
+      ),
+    );
+  }
+
+  Widget _detail(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: AppColors.textSecondary),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary))),
           ],
         ),
       );
-    }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _approvalSearchController,
-            hintText: 'Search name, street, house, phone...',
-            onChanged: (v) => setState(() => _approvalSearchQuery = v),
-            filterChips: statusForFilter.keys.toList(),
-            selectedFilter: _selectedApprovalFilter,
-            onFilterSelected: (f) => setState(() => _selectedApprovalFilter = f),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${filtered.length} ${_selectedApprovalFilter.toUpperCase()} REGISTRATION${filtered.length == 1 ? '' : 'S'}',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary, letterSpacing: 0.8),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (pendingCount > 0) ...[
-                const SizedBox(width: 8),
-                StatusBadge.custom(text: '$pendingCount awaiting review', color: AppColors.pending),
-              ],
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.how_to_reg_outlined, size: 40, color: AppColors.textMuted),
-                        const SizedBox(height: 10),
-                        Text(
-                          _approvalSearchQuery.isNotEmpty
-                              ? 'No registrations match your search.'
-                              : (_selectedApprovalFilter == 'Pending'
-                                  ? 'All resident registrations reviewed.'
-                                  : 'No ${_selectedApprovalFilter.toLowerCase()} registrations yet.'),
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final resident = filtered[index];
-                      final isPending = resident.status == AccountStatus.pending;
+  Widget _statusBadge(String status) {
+    final color = switch (status) {
+      'active' => AppColors.success,
+      'pending' => AppColors.pending,
+      _ => AppColors.error,
+    };
+    return StatusBadge.custom(text: status[0].toUpperCase() + status.substring(1), color: color);
+  }
 
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  CircleAvatar(
-                                    radius: 18,
-                                    backgroundColor: AppColors.primaryGold.withValues(alpha: 0.12),
-                                    child: Text(
-                                      resident.fullName.isNotEmpty ? resident.fullName[0].toUpperCase() : 'R',
-                                      style: const TextStyle(color: AppColors.primaryGold, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          resident.fullName,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        contactRow(Icons.home_outlined, '${resident.block} • ${resident.houseNumber}'),
-                                        contactRow(Icons.phone_outlined, resident.phone),
-                                        contactRow(Icons.email_outlined, resident.email),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  resident.status == AccountStatus.active
-                                      ? StatusBadge.custom(text: 'Approved', color: AppColors.success)
-                                      : StatusBadge.fromStatus(resident.status),
-                                ],
-                              ),
-                              if (isPending) ...[
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () => _confirmRejectResident(context, resident),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: AppColors.error,
-                                          side: const BorderSide(color: AppColors.error),
-                                          minimumSize: const Size(0, 36),
-                                        ),
-                                        child: const Text('Reject', style: TextStyle(fontSize: 12)),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: ElevatedButton(
-                                        onPressed: () => _approveResident(context, resident),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.success,
-                                          minimumSize: const Size(0, 36),
-                                        ),
-                                        child: const Text('Approve', style: TextStyle(fontSize: 12)),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
+  Widget _searchField(String hint, ValueChanged<String> onChanged) {
+    return TextField(
+      style: const TextStyle(color: AppColors.textPrimary),
+      decoration: InputDecoration(hintText: hint, prefixIcon: const Icon(Icons.search_rounded)),
+      onChanged: onChanged,
     );
   }
 
-  // --- TAB 3: GATE LOGS ---
-  Widget _buildLogsTab(EstateService service) {
-    final filteredLogs = service.logs.where((l) {
-      final query = _logsSearchQuery.toLowerCase();
-      final matches = l.visitorName.toLowerCase().contains(query) ||
-          l.hostName.toLowerCase().contains(query) ||
-          l.createdBy.toLowerCase().contains(query) ||
-          l.tokenCode.toLowerCase().contains(query) ||
-          l.securityOfficer.toLowerCase().contains(query);
-      if (!matches) return false;
-
-      if (_selectedLogFilter == 'Check-In' && (l.actionType != 'Entry' || l.isDenied)) return false;
-      if (_selectedLogFilter == 'Check-Out' && l.actionType != 'Exit') return false;
-      if (_selectedLogFilter == 'Denied' && !l.isDenied) return false;
-
-      return true;
-    }).toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _logsSearchController,
-            hintText: 'Search visitor, issuer, guard, code...',
-            onChanged: (v) => setState(() => _logsSearchQuery = v),
-            filterChips: const ['All', 'Check-In', 'Check-Out', 'Denied'],
-            selectedFilter: _selectedLogFilter,
-            onFilterSelected: (f) => setState(() => _selectedLogFilter = f),
+  Widget _buildResidentsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: _searchField('Search name, email, phone or house', (v) => _debounced(() => _residentSearch = v.trim())),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: FilterChips(
+            labels: _memberFilters.keys.toList(),
+            selected: _residentFilter,
+            onSelected: (f) => setState(() => _residentFilter = f),
           ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'SHOWING ${filteredLogs.length} GATE RECORDS',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary, letterSpacing: 0.8),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Row(
-                children: [
-                  Icon(Icons.shield_rounded, size: 14, color: AppColors.success),
-                  SizedBox(width: 4),
-                  Text('Terminal Encrypted', style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: filteredLogs.isEmpty
-                ? const Center(child: Text('No gate logs match filter.', style: TextStyle(color: AppColors.textMuted)))
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filteredLogs.length,
-                    itemBuilder: (context, index) => _buildGateLogCard(filteredLogs[index]),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 4: SECURITY ROSTER ---
-  Widget _buildSecurityTab() {
-    final guards = EstateService.instance.securityStaff;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text('Security Personnel Roster', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-          const SizedBox(height: 4),
-          const Text('Active guards deployed at Emerald Court access terminals.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 16),
-          Expanded(
-            child: ListView.builder(
-              physics: const BouncingScrollPhysics(),
-              itemCount: guards.length,
-              itemBuilder: (context, index) {
-                final g = guards[index];
-                final isOnDuty = g.status == 'On Duty';
-
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: (isOnDuty ? AppColors.success : AppColors.neutral).withValues(alpha: 0.12),
-                          child: Icon(Icons.shield_rounded, color: isOnDuty ? AppColors.success : AppColors.neutral, size: 20),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(g.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                              const SizedBox(height: 2),
-                              Text('${g.terminal} • ${g.phone}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                              const SizedBox(height: 2),
-                              Text(g.shift, style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted)),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: (isOnDuty ? AppColors.success : AppColors.border).withValues(alpha: isOnDuty ? 0.1 : 0.5),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: isOnDuty ? AppColors.success.withValues(alpha: 0.2) : AppColors.border),
-                          ),
-                          child: Text(
-                            g.status,
-                            style: TextStyle(
-                              color: isOnDuty ? AppColors.success : AppColors.textSecondary,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+        ),
+        Expanded(
+          child: PagedList<EstateMember>(
+            reloadKey: '$_residentFilter|$_residentSearch|$_version',
+            load: (page) => EstateApi.instance.members(
+              role: 'resident',
+              status: _memberFilters[_residentFilter],
+              search: _residentSearch.isEmpty ? null : _residentSearch,
+              page: page,
             ),
+            header: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton.icon(
+                onPressed: () => _createUser(),
+                icon: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.brandRed),
+                label: const Text('Create a resident', style: TextStyle(color: AppColors.textPrimary)),
+              ),
+            ),
+            empty: const EmptyState(icon: Icons.people_outline_rounded, title: 'No residents here', message: 'Residents who sign up or that you create appear here.'),
+            itemBuilder: (context, member) => _memberTile(member),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildApprovalsTab() {
+    final pending = _pending;
+    final changes = _changeRequests;
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _loadApprovals,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        children: [
+          if (pending == null && _approvalsError != null)
+            EmptyState.error(_approvalsError!, onRetry: _loadApprovals)
+          else if (pending == null)
+            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: AppColors.brandRed)))
+          else ...[
+            SectionLabel('NEW REGISTRATIONS (${pending.length})'),
+            if (pending.isEmpty)
+              const EmptyState(icon: Icons.how_to_reg_outlined, title: 'Nobody waiting', message: 'People who sign up to your estate appear here for approval.')
+            else
+              for (final member in pending)
+                _memberTile(
+                  member,
+                  trailing: _deciding.contains(member.id)
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brandRed))
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Reject',
+                              icon: const Icon(Icons.close_rounded, color: AppColors.error),
+                              onPressed: () => _review(member, 'rejected'),
+                            ),
+                            IconButton(
+                              tooltip: 'Approve',
+                              icon: const Icon(Icons.check_circle_rounded, color: AppColors.success),
+                              onPressed: () => _review(member, 'active'),
+                            ),
+                          ],
+                        ),
+                ),
+            const SizedBox(height: 20),
+            SectionLabel('HOUSE MOVES (${changes?.length ?? 0})'),
+            if (changes == null || changes.isEmpty)
+              const EmptyState(icon: Icons.move_down_rounded, title: 'No move requests', message: 'Residents asking to change house appear here.')
+            else
+              for (final request in changes)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(request.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${request.from ?? 'No house'}  →  ${request.to ?? '?'}',
+                          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                        ),
+                        const SizedBox(height: 10),
+                        if (_deciding.contains(-request.membershipId))
+                          const LinearProgressIndicator(color: AppColors.brandRed)
+                        else
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => _decideChange(request, false),
+                                  child: const Text('Refuse', style: TextStyle(color: AppColors.error)),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ElevatedButton(onPressed: () => _decideChange(request, true), child: const Text('Approve Move')),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
         ],
       ),
     );
   }
 
-  // --- TAB 5: PROPERTY & SETTINGS ---
-  Widget _buildSettingsTab() {
-    final service = EstateService.instance;
-
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text('Estate & Property Config', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-          const SizedBox(height: 4),
-          const Text('Streets and houses, broadcast announcements, and system setup.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 18),
-
-          // Streets overview
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'STREETS & HOUSES',
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textSecondary, letterSpacing: 0.8),
-              ),
-              TextButton(
-                onPressed: () => _openStreetsAndHouses(context),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text('Manage', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              ),
-            ],
+  Widget _buildLogsTab() {
+    final (action, result) = _logFilters[_logFilter]!;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: _searchField('Search visitor, code, issuer or officer', (v) => _debounced(() => _logSearch = v.trim())),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<GateLogEntry>(
+            reloadKey: '$_logFilter|$_logSearch|$_version',
+            load: (page) => EstateApi.instance.logs(
+              action: action,
+              result: result,
+              search: _logSearch.isEmpty ? null : _logSearch,
+              page: page,
+            ),
+            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'No gate activity', message: 'Every entry, exit and refusal at the gate appears here.'),
+            itemBuilder: (context, log) => GateLogTile(log: log),
           ),
-          const SizedBox(height: 8),
-          ...service.streets.map((street) {
-            final houses = service.housesOn(street);
-            final occupied = houses.where((h) => service.residentsOf(h).isNotEmpty).length;
-            return Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                onTap: () => _openStreetsAndHouses(context),
-                leading: const Icon(Icons.domain_rounded, color: AppColors.primaryGold),
-                title: Text(street, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                subtitle: Text('${houses.length} house${houses.length == 1 ? '' : 's'}', style: const TextStyle(fontSize: 11)),
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.border)),
-                  child: Text('Occupied: $occupied', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.success)),
-                ),
-              ),
-            );
-          }),
+        ),
+      ],
+    );
+  }
 
-          const SizedBox(height: 20),
-          const Text(
-            'ADMINISTRATIVE ACTIONS',
-            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textSecondary, letterSpacing: 0.8),
-          ),
-          const SizedBox(height: 8),
-
-          ListTile(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.border)),
-            tileColor: AppColors.surface,
-            leading: const Icon(Icons.campaign_outlined, color: AppColors.primaryGold),
-            title: const Text('Send Emergency Notice to Residents', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Notice broadcast modal opened (Mocked).'), behavior: SnackBarBehavior.floating),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-
-          ListTile(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.border)),
-            tileColor: AppColors.surface,
-            leading: const Icon(Icons.lock_reset_rounded, color: AppColors.neutral),
-            title: const Text('Gate Terminal Expiry & Security Rules', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {},
-          ),
-          const SizedBox(height: 24),
-
-          AppButton(
-            text: 'Sign Out Admin Portal',
-            isSecondary: true,
-            icon: Icons.logout_rounded,
-            onPressed: () {
-              signOut(context);
-            },
-          ),
-          const SizedBox(height: 24),
-        ],
+  Widget _buildSecurityTab() {
+    return PagedList<EstateMember>(
+      reloadKey: _version,
+      load: (page) => EstateApi.instance.members(role: 'estate_security', page: page),
+      header: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: OutlinedButton.icon(
+          onPressed: () => _createUser(security: true),
+          icon: const Icon(Icons.add_moderator_rounded, color: AppColors.brandRed),
+          label: const Text('Add a security officer', style: TextStyle(color: AppColors.textPrimary)),
+        ),
       ),
+      empty: const EmptyState(icon: Icons.shield_outlined, title: 'No security officers', message: 'Officers who sign up to your estate, or that you add, appear here.'),
+      itemBuilder: (context, member) => _memberTile(member),
+    );
+  }
+
+  Widget _buildSettingsTab() {
+    return ProfileTab(
+      extra: [
+        ProfileLinkCard(
+          icon: Icons.add_road_rounded,
+          title: 'Streets & Houses',
+          subtitle: 'What residents choose from when they sign up',
+          onTap: () => _open(const StreetsHousesScreen()),
+        ),
+        ProfileLinkCard(
+          icon: Icons.campaign_rounded,
+          title: 'Estate Notices',
+          subtitle: 'Post announcements to everyone in the estate',
+          onTap: () => _open(const EstateNoticesScreen(canManage: true)),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final estateService = EstateService.instance;
-    final pendingCount = estateService.residents.where((r) => r.status == AccountStatus.pending).length;
-
-    final titles = [
-      'Estate Admin Control',
-      'Residents Directory',
-      'Registration Approvals',
-      'Gate Access Logs',
-      'Security Roster',
-      'Property & Settings',
-    ];
+    const titles = ['Estate Admin', 'Residents', 'Approvals', 'Gate Logs', 'Security Team', 'Settings'];
+    final waiting = (_pending?.length ?? 0) + (_changeRequests?.length ?? 0);
 
     return Scaffold(
       appBar: AppBar(
@@ -1229,66 +699,43 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
           const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
           IconButton(
+            tooltip: 'Sign out',
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-            onPressed: () {
-              signOut(context);
-            },
+            onPressed: () => signOut(context),
           ),
         ],
       ),
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([estateService, SuperAdminService.instance]),
-          builder: (context, child) {
-            return IndexedStack(
-              index: _currentIndex,
-              children: [
-                _buildOverviewTab(estateService),
-                _buildResidentsTab(estateService),
-                _buildApprovalsTab(estateService),
-                _buildLogsTab(estateService),
-                _buildSecurityTab(),
-                _buildSettingsTab(),
-              ],
-            );
-          },
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [
+            _buildOverviewTab(),
+            _buildResidentsTab(),
+            _buildApprovalsTab(),
+            _buildLogsTab(),
+            _buildSecurityTab(),
+            _buildSettingsTab(),
+          ],
         ),
       ),
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) {
+          if (index != _currentIndex) _changed();
+          setState(() => _currentIndex = index);
+        },
         items: [
-          const PasspointNavItem(
-            icon: Icons.dashboard_outlined,
-            activeIcon: Icons.dashboard_rounded,
-            label: 'Overview',
-          ),
-          const PasspointNavItem(
-            icon: Icons.people_outline_rounded,
-            activeIcon: Icons.people_rounded,
-            label: 'Residents',
-          ),
+          const PasspointNavItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded, label: 'Overview'),
+          const PasspointNavItem(icon: Icons.people_outline_rounded, activeIcon: Icons.people_rounded, label: 'Residents'),
           PasspointNavItem(
             icon: Icons.how_to_reg_outlined,
             activeIcon: Icons.how_to_reg_rounded,
             label: 'Approvals',
-            badgeCount: pendingCount > 0 ? pendingCount : null,
+            badgeCount: waiting > 0 ? waiting : null,
           ),
-          const PasspointNavItem(
-            icon: Icons.history_edu_outlined,
-            activeIcon: Icons.history_edu_rounded,
-            label: 'Gate Logs',
-          ),
-          const PasspointNavItem(
-            icon: Icons.shield_outlined,
-            activeIcon: Icons.shield_rounded,
-            label: 'Security',
-          ),
-          const PasspointNavItem(
-            icon: Icons.tune_rounded,
-            activeIcon: Icons.settings_rounded,
-            label: 'Settings',
-          ),
+          const PasspointNavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Gate Logs'),
+          const PasspointNavItem(icon: Icons.shield_outlined, activeIcon: Icons.shield_rounded, label: 'Security'),
+          const PasspointNavItem(icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings'),
         ],
       ),
     );

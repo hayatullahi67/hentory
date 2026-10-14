@@ -63,7 +63,11 @@ Future<void> signOut(BuildContext context, {bool everywhere = false}) async {
 
 /// Shows a backend error (or any failure) as a red message at the bottom.
 void showErrorSnack(BuildContext context, Object error) {
-  final message = error is ApiException ? error.message : 'Something went wrong. Please try again.';
+  final message = error is ApiException
+      ? error.message
+      : error is String
+          ? error
+          : 'Something went wrong. Please try again.';
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating));

@@ -1,786 +1,377 @@
 import 'package:flutter/material.dart';
-import '../../notifications/notification_bell_button.dart';
-import '../../auth/auth_flow.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/widgets.dart';
-import '../../../core/constants/enums.dart';
 import '../../../core/services/account_service.dart';
-import '../../scanner/screens/qr_scanner_screen.dart';
-import '../../scanner/widgets/manual_code_sheet.dart';
-import '../models/estate_models.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/code_scanner_screen.dart';
+import '../../../core/widgets/widgets.dart';
+import '../../auth/auth_flow.dart';
+import '../../notifications/notification_bell_button.dart';
+import '../../profile/widgets/profile_tab.dart';
+import '../data/estate_api.dart';
+import '../data/estate_models.dart';
+import '../widgets/estate_ui.dart';
+import '../widgets/gate_check.dart';
+import '../widgets/visitor_pass_sheet.dart';
+import 'estate_notices_screen.dart';
 
+/// The security officer's gate terminal: scan or type a visitor's code, see
+/// who is inside and who is expected, check visitors out, and the log of
+/// everything that happened at the gate.
 class EstateSecurityDashboardScreen extends StatefulWidget {
-  final int initialIndex;
-
-  const EstateSecurityDashboardScreen({super.key, this.initialIndex = 0});
+  const EstateSecurityDashboardScreen({super.key});
 
   @override
-  State<EstateSecurityDashboardScreen> createState() =>
-      _EstateSecurityDashboardScreenState();
+  State<EstateSecurityDashboardScreen> createState() => _EstateSecurityDashboardScreenState();
 }
 
-class _EstateSecurityDashboardScreenState
-    extends State<EstateSecurityDashboardScreen> {
-  late int _currentIndex;
+class _EstateSecurityDashboardScreenState extends State<EstateSecurityDashboardScreen> {
+  static const _logFilters = {
+    'All': (null, null),
+    'Entries': ('entry', 'success'),
+    'Exits': ('exit', 'success'),
+    'Refused': (null, 'denied'),
+  };
 
-  final _expectedSearchController = TextEditingController();
-  String _expectedSearchQuery = '';
+  int _currentIndex = 0;
+  EstateDashboard? _dashboard;
+  Object? _dashboardError;
+  int _version = 0;
+  String _logFilter = 'All';
+  final Set<int> _checkingOut = {};
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _loadDashboard();
   }
 
-  @override
-  void dispose() {
-    _expectedSearchController.dispose();
-    super.dispose();
-  }
-
-  // Officer on duty at this terminal, recorded against every gate decision
-  String get _officerName => AccountService.instance.nameForRole(
-    UserRole.estateSecurity,
-    fallback: 'Officer Mike Johnson',
-  );
-
-  void _showGateResult(
-    BuildContext context,
-    GateCheckResult result, {
-    required String code,
-    VisitorPassModel? pass,
-  }) {
-    final String message;
-    switch (result) {
-      case GateCheckResult.admitted:
-        message = 'Visitor ${pass?.visitorName ?? ''} checked in successfully (Code: $code).';
-        break;
-      case GateCheckResult.notYetValid:
-        message = pass?.validFrom != null
-            ? 'Code $code is not valid yet. It works from ${formatPassTime(pass!.validFrom!)}.'
-            : 'Code $code is not valid yet.';
-        break;
-      case GateCheckResult.expired:
-        message = 'Code $code has expired or was revoked.';
-        break;
-      case GateCheckResult.alreadyUsed:
-        message = 'Code $code has already been used.';
-        break;
-      case GateCheckResult.invalid:
-        message = 'Code $code was not found.';
-        break;
+  Future<void> _loadDashboard() async {
+    try {
+      final dashboard = await EstateApi.instance.dashboard();
+      if (mounted) {
+        setState(() {
+          _dashboard = dashboard;
+          _dashboardError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _dashboardError = error);
     }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: result == GateCheckResult.admitted
-            ? AppColors.success
-            : AppColors.error,
-      ),
-    );
   }
 
-  void _handleManualCodeEntry(BuildContext context) {
-    ManualCodeSheet.show(
+  void _changed() {
+    setState(() => _version++);
+    _loadDashboard();
+  }
+
+  Future<void> _scan() async {
+    final code = await scanCode(context);
+    if (code == null || !mounted) return;
+    if (await runGateCheck(context, code)) _changed();
+  }
+
+  Future<void> _typeCode() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
       context: context,
-      onVerify: (code) {
-        final service = EstateService.instance;
-        final index = service.passes.indexWhere((p) => p.tokenCode == code);
-        final pass = index != -1 ? service.passes[index] : null;
-        final result = service.admitByCode(code, officer: _officerName);
-        _showGateResult(context, result, code: code, pass: pass);
-      },
-    );
-  }
-
-  void _handleCheckOut(BuildContext context, VisitorPassModel pass) {
-    final service = EstateService.instance;
-    service.checkOutVisitor(pass.id, officer: _officerName);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Visitor ${pass.visitorName} checked out successfully.'),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.success,
+      builder: (context) => AlertDialog(
+        title: const Text('Enter Visitor Code'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'e.g. 7KQ2MX'),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Check Code')),
+        ],
       ),
     );
+    if (code == null || code.trim().isEmpty || !mounted) return;
+    if (await runGateCheck(context, code)) _changed();
   }
 
-  // --- TAB 0: SCANNER & PIN TERMINAL ---
-  Widget _buildTerminalTab(
-    EstateService service,
-    int expectedCount,
-    int insideCount,
-    int totalCount,
-  ) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Future<void> _checkOut(VisitorPass pass) async {
+    final sure = await confirmAction(
+      context,
+      title: 'Check Out Visitor',
+      message: 'Record that ${pass.visitorName} has left the estate?',
+      confirmLabel: 'Check Out',
+      destructive: false,
+    );
+    if (!sure) return;
+    setState(() => _checkingOut.add(pass.id));
+    try {
+      final message = await EstateApi.instance.checkOut(pass.id);
+      if (!mounted) return;
+      showSuccessSnack(context, message);
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _checkingOut.remove(pass.id));
+    }
+  }
+
+  // --- TAB 0: TERMINAL -----------------------------------------------------
+
+  Widget _buildTerminalTab() {
+    final dashboard = _dashboard;
+    final officer = AccountService.instance.user?.fullName ?? '';
+    final estate = AccountService.instance.activeMembership?.organization.name ?? '';
+    String value(int Function(EstateDashboard) of) => dashboard == null ? '–' : '${of(dashboard)}';
+
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _loadDashboard,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
-          const SizedBox(height: 16),
-
-          // Terminal Status Card
           Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border, width: 0.9),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Main Gate - Terminal 1',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: AppColors.success,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Gate Online • Shift A (Morning)',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandRed,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Security',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // 3 Metric Cards (Overflow-proof)
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Expected',
-                  value: '$expectedCount',
-                  trendText: 'Scheduled',
-                  onTap: () => setState(() => _currentIndex = 2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: StatsCard(
-                  label: 'Inside',
-                  value: '$insideCount',
-                  valueColor: AppColors.success,
-                  trendText: 'On Premise',
-                  trendColor: AppColors.success,
-                  onTap: () => setState(() => _currentIndex = 1),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: StatsCard(
-                  label: 'Total Today',
-                  value: '$totalCount',
-                  trendText: 'Admitted',
-                  trendColor: AppColors.neutral,
-                  onTap: () => setState(() => _currentIndex = 3),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-
-          // Big High-Visibility Scan Action Buttons
-          Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.border),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
               children: [
-                const Text(
-                  'GATE ACCESS VERIFICATION',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.8,
+                const Icon(Icons.shield_rounded, color: AppColors.brandRed, size: 30),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(officer, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary)),
+                      const SizedBox(height: 2),
+                      Text('On duty • $estate', style: const TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w600)),
+                    ],
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
-                  label: const Text(
-                    'SCAN VISITOR QR CODE',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryGold,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const QrScannerScreen(),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.pin_rounded, size: 20),
-                  label: const Text(
-                    'MANUAL PIN ENTRY',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.border, width: 1.2),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => _handleManualCodeEntry(context),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 1: INSIDE VISITORS ---
-  Widget _buildInsideTab(List<VisitorPassModel> insideVisitors) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'CURRENTLY INSIDE (${insideVisitors.length})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const Row(
-                children: [
-                  Icon(Icons.circle, size: 8, color: AppColors.success),
-                  SizedBox(width: 4),
-                  Text(
-                    'Live On-Premise',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.success,
-                      fontWeight: FontWeight.bold,
-                    ),
+          const SizedBox(height: 18),
+          if (dashboard == null && _dashboardError != null) ...[
+            EmptyState.error(_dashboardError!, onRetry: _loadDashboard),
+            const SizedBox(height: 18),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: StatsCard(
+                    label: 'Expected',
+                    value: value((d) => d.expected),
+                    subtext: 'Codes still usable',
+                    onTap: () => setState(() => _currentIndex = 2),
                   ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Inside Now',
+                    value: value((d) => d.insideNow),
+                    valueColor: AppColors.success,
+                    subtext: 'Visitors in the estate',
+                    onTap: () => setState(() => _currentIndex = 1),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: StatsCard(
+                    label: 'Let In Today',
+                    value: value((d) => d.admittedToday),
+                    subtext: 'Since midnight',
+                    onTap: () => setState(() {
+                      _logFilter = 'Entries';
+                      _currentIndex = 3;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Refused Today',
+                    value: value((d) => d.deniedToday),
+                    valueColor: AppColors.error,
+                    subtext: 'Codes turned away',
+                    onTap: () => setState(() {
+                      _logFilter = 'Refused';
+                      _currentIndex = 3;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+          ],
+          SizedBox(
+            height: 140,
+            child: ElevatedButton(
+              onPressed: _scan,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandRed,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded, size: 52),
+                  SizedBox(height: 10),
+                  Text('Scan Visitor QR', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: insideVisitors.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No active visitors on estate premises.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: insideVisitors.length,
-                    itemBuilder: (context, index) {
-                      final pass = insideVisitors[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14.0),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.success.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.person_rounded,
-                                  color: AppColors.success,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      pass.visitorName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Host: ${pass.hostName} • ${pass.houseAddress}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Code: ${pass.tokenCode}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.primaryGold,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ElevatedButton(
-                                onPressed: () => _handleCheckOut(context, pass),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.error,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  minimumSize: const Size(0, 32),
-                                ),
-                                child: const Text(
-                                  'Check Out',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 2: EXPECTED VISITORS ---
-  Widget _buildExpectedTab(EstateService service) {
-    final expected = service.passes.where((p) {
-      if (p.status != AccountStatus.active) return false;
-      final q = _expectedSearchQuery.toLowerCase();
-      return p.visitorName.toLowerCase().contains(q) ||
-          p.tokenCode.toLowerCase().contains(q) ||
-          p.hostName.toLowerCase().contains(q);
-    }).toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _expectedSearchController,
-            hintText: 'Search expected visitor, host, code...',
-            onChanged: (v) => setState(() => _expectedSearchQuery = v),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'EXPECTED VISITORS TODAY (${expected.length})',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.8,
             ),
           ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: expected.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No expected visitors matching search.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: expected.length,
-                    itemBuilder: (context, index) {
-                      final pass = expected[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14.0),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryGold.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.qr_code_2_rounded,
-                                  color: AppColors.primaryGold,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      pass.visitorName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Visiting: ${pass.hostName} • ${pass.houseAddress}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Code: ${pass.tokenCode} • ${pass.validUntil}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.neutral,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ElevatedButton(
-                                onPressed: () {
-                                  final result = service.admitVisitor(
-                                    pass.id,
-                                    officer: _officerName,
-                                  );
-                                  _showGateResult(
-                                    context,
-                                    result,
-                                    code: pass.tokenCode,
-                                    pass: pass,
-                                  );
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.success,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  minimumSize: const Size(0, 32),
-                                ),
-                                child: const Text(
-                                  'Admit',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 3: SHIFT LOG ---
-  Widget _buildShiftLogTab(List<EstateActivityLogModel> logs) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text(
-            'Terminal Shift Audit Log',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _typeCode,
+            icon: const Icon(Icons.keyboard_rounded, color: AppColors.brandRed),
+            label: const Text('Type a Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: AppColors.border),
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 14),
           const Text(
-            'All check-in and check-out records recorded at Main Gate.',
+            'Every check, entry and refusal is recorded with your name.',
             style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: logs.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No activity logged this shift.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: logs.length,
-                    itemBuilder: (context, index) {
-                      final log = logs[index];
-                      final isCheckIn = !log.isDenied && !log.isExit;
-
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14.0),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color:
-                                      (isCheckIn
-                                              ? AppColors.success
-                                              : AppColors.error)
-                                          .withValues(alpha: 0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  isCheckIn
-                                      ? Icons.login_rounded
-                                      : Icons.logout_rounded,
-                                  color: isCheckIn
-                                      ? AppColors.success
-                                      : AppColors.error,
-                                  size: 18,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      log.visitorName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Visiting: ${log.hostName} • Officer: ${log.securityOfficer}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    log.time,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    log.isDenied ? 'Denied' : log.actionType,
-                                    style: TextStyle(
-                                      color: isCheckIn
-                                          ? AppColors.success
-                                          : AppColors.error,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+            textAlign: TextAlign.center,
           ),
         ],
       ),
+    );
+  }
+
+  // --- TAB 1: INSIDE -------------------------------------------------------
+
+  Widget _buildInsideTab() {
+    return PagedList<VisitorPass>(
+      reloadKey: _version,
+      header: const SectionLabel('VISITORS INSIDE THE ESTATE'),
+      load: (page) => EstateApi.instance.passes(status: 'checked_in', page: page),
+      empty: const EmptyState(icon: Icons.groups_outlined, title: 'Nobody inside', message: 'Visitors you let in appear here until they leave.'),
+      itemBuilder: (context, pass) => PassTile(
+        pass: pass,
+        showHouse: true,
+        onTap: () => showVisitorPassSheet(context, pass),
+        trailing: _checkingOut.contains(pass.id)
+            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brandRed))
+            : TextButton(
+                onPressed: () => _checkOut(pass),
+                child: const Text('Check Out', style: TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold)),
+              ),
+      ),
+    );
+  }
+
+  // --- TAB 2: EXPECTED -----------------------------------------------------
+
+  Widget _buildExpectedTab() {
+    return PagedList<VisitorPass>(
+      reloadKey: _version,
+      header: const SectionLabel('VISITORS EXPECTED'),
+      load: (page) => EstateApi.instance.passes(status: 'active', page: page),
+      empty: const EmptyState(icon: Icons.event_available_outlined, title: 'Nobody expected', message: 'Codes residents create appear here.'),
+      itemBuilder: (context, pass) {
+        final early = pass.notYetValidAt(DateTime.now());
+        return PassTile(
+          pass: pass,
+          showHouse: true,
+          onTap: () => showVisitorPassSheet(context, pass),
+          trailing: early ? StatusBadge.custom(text: 'Later', color: AppColors.pending) : null,
+        );
+      },
+    );
+  }
+
+  // --- TAB 3: SHIFT LOG ----------------------------------------------------
+
+  Widget _buildLogTab() {
+    final (action, result) = _logFilters[_logFilter]!;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<GateLogEntry>(
+            reloadKey: '$_logFilter|$_version',
+            load: (page) => EstateApi.instance.logs(action: action, result: result, page: page),
+            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'Nothing recorded yet', message: 'Entries, exits and refusals at the gate appear here.'),
+            itemBuilder: (context, log) => GateLogTile(log: log),
+          ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final estateService = EstateService.instance;
-    final insideVisitors = estateService.passes
-        .where((p) => p.status == AccountStatus.approved)
-        .toList();
-    final expectedCount = estateService.passes
-        .where((p) => p.status == AccountStatus.active)
-        .length;
+    const titles = ['Gate Terminal', 'Inside Estate', 'Expected Visitors', 'Gate Log', 'My Profile'];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Estate Security Terminal'),
+        title: Text(titles[_currentIndex]),
         centerTitle: true,
         actions: [
           const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
           IconButton(
+            tooltip: 'Sign out',
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-            onPressed: () {
-              signOut(context);
-            },
+            onPressed: () => signOut(context),
           ),
         ],
       ),
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: estateService,
-          builder: (context, child) {
-            final activeExpected = estateService.passes
-                .where((p) => p.status == AccountStatus.active)
-                .length;
-            final activeInside = estateService.passes
-                .where((p) => p.status == AccountStatus.approved)
-                .toList();
-            final insideCount = activeInside.length;
-            final totalCount = estateService.logs.length + activeExpected;
-
-            return IndexedStack(
-              index: _currentIndex,
-              children: [
-                _buildTerminalTab(
-                  estateService,
-                  activeExpected,
-                  insideCount,
-                  totalCount,
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [
+            _buildTerminalTab(),
+            _buildInsideTab(),
+            _buildExpectedTab(),
+            _buildLogTab(),
+            ProfileTab(
+              extra: [
+                ProfileLinkCard(
+                  icon: Icons.campaign_rounded,
+                  title: 'Estate Notices',
+                  subtitle: 'Announcements from the estate management',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EstateNoticesScreen())),
                 ),
-                _buildInsideTab(activeInside),
-                _buildExpectedTab(estateService),
-                _buildShiftLogTab(estateService.logs),
               ],
-            );
-          },
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) {
+          if (index != _currentIndex) _changed();
+          setState(() => _currentIndex = index);
+        },
         items: [
-          const PasspointNavItem(
-            icon: Icons.qr_code_scanner_outlined,
-            activeIcon: Icons.qr_code_scanner_rounded,
-            label: 'Terminal',
-          ),
+          const PasspointNavItem(icon: Icons.qr_code_scanner_outlined, activeIcon: Icons.qr_code_scanner_rounded, label: 'Terminal'),
           PasspointNavItem(
-            icon: Icons.login_rounded,
+            icon: Icons.groups_outlined,
+            activeIcon: Icons.groups_rounded,
             label: 'Inside',
-            badgeCount: insideVisitors.isNotEmpty
-                ? insideVisitors.length
-                : null,
+            badgeCount: (_dashboard?.insideNow ?? 0) > 0 ? _dashboard!.insideNow : null,
           ),
-          PasspointNavItem(
-            icon: Icons.pending_actions_outlined,
-            activeIcon: Icons.pending_actions_rounded,
-            label: 'Expected',
-            badgeCount: expectedCount > 0 ? expectedCount : null,
-          ),
-          const PasspointNavItem(
-            icon: Icons.history_edu_outlined,
-            activeIcon: Icons.history_edu_rounded,
-            label: 'Shift Log',
-          ),
+          const PasspointNavItem(icon: Icons.event_available_outlined, activeIcon: Icons.event_available_rounded, label: 'Expected'),
+          const PasspointNavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Log'),
+          const PasspointNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
         ],
       ),
     );

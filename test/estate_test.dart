@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:passpoint/core/services/account_service.dart';
+import 'package:passpoint/core/theme/app_theme.dart';
+import 'package:passpoint/features/estate/data/estate_models.dart';
+import 'package:passpoint/features/estate/screens/estate_admin_dashboard_screen.dart';
+import 'package:passpoint/features/estate/screens/estate_security_dashboard_screen.dart';
+import 'package:passpoint/features/estate/screens/issue_pass_screen.dart';
+import 'package:passpoint/features/estate/screens/resident_dashboard_screen.dart';
+import 'package:passpoint/features/estate/screens/streets_houses_screen.dart';
+import 'package:passpoint/features/estate/widgets/estate_ui.dart';
+
+/// A visitor code exactly as the backend sends it.
+Map<String, dynamic> passJson({String status = 'active', String number = 'House 24'}) => {
+      'id': 12,
+      'code': 'DEMO22',
+      'qrData': 'PP1.v.3.DEMO22.abcdef0123456789',
+      'visitorName': 'Alice Smith',
+      'phone': '+2348031234567',
+      'purpose': 'delivery',
+      'status': status,
+      'validFrom': '2026-10-14T08:00:00.000Z',
+      'validTo': '2026-10-14T14:00:00.000Z',
+      'house': {
+        'id': 9,
+        'number': number,
+        'street': {'id': 2, 'name': 'Block B'},
+      },
+      'host': {'id': 7, 'fullName': 'Ada Resident'},
+      'createdBy': {'id': 7, 'fullName': 'Ada Resident', 'role': 'resident', 'roleLabel': 'Resident'},
+      'admittedBy': null,
+      'checkedInAt': null,
+      'checkedOutAt': null,
+      'createdAt': '2026-10-14T07:00:00.000Z',
+    };
+
+void signInAs(String role) {
+  final membership = {
+    'id': 1,
+    'role': role,
+    'roleLabel': role,
+    'status': 'active',
+    'canEnter': true,
+    'organization': {'id': 3, 'type': 'estate', 'name': 'Emerald Court Estate', 'status': 'active'},
+    'house': null,
+    'class': null,
+    'event': null,
+  };
+  AccountService.instance.debugApply({
+    'user': {'id': 7, 'fullName': 'Ada Resident', 'email': 'ada@example.com', 'emailVerified': true},
+    'memberships': [membership],
+    'activeMembership': membership,
+  });
+}
+
+Widget app(Widget home) => MaterialApp(theme: AppTheme.darkTheme, home: home);
+
+/// A tall phone-sized screen, so whole pages are built at once.
+void tallScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 3000);
+  tester.view.devicePixelRatio = 2.5;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  group('reading estate data from the backend', () {
+    test('a visitor code', () {
+      final pass = VisitorPass.fromJson(passJson());
+      expect(pass.code, 'DEMO22');
+      expect(pass.qrData, startsWith('PP1.v.'));
+      expect(pass.purpose, PassPurpose.delivery);
+      expect(pass.status, PassStatus.active);
+      expect(pass.house.label, 'House 24, Block B');
+      expect(pass.hostName, 'Ada Resident');
+      expect(pass.createdByRoleLabel, 'Resident');
+      expect(pass.canRevoke, isTrue);
+      expect(VisitorPass.fromJson(passJson(status: 'checked_in')).status.label, 'Inside');
+      expect(VisitorPass.fromJson(passJson(number: '7')).house.label, 'House 7, Block B');
+    });
+
+    test('the message sent to a visitor has the code, address and time', () {
+      final text = VisitorPass.fromJson(passJson()).shareText(estateName: 'Emerald Court Estate');
+      expect(text, contains('Code: DEMO22'));
+      expect(text, contains('House 24, Block B'));
+      expect(text, contains('Emerald Court Estate'));
+      expect(text, contains('Valid:'));
+    });
+
+    test('a gate check result', () {
+      final lookup = GateLookup.fromJson({'verdict': 'expired', 'canAdmit': false, 'message': 'This code has expired.', 'pass': passJson()});
+      expect(lookup.canAdmit, isFalse);
+      expect(lookup.pass!.visitorName, 'Alice Smith');
+      final unknown = GateLookup.fromJson({'verdict': 'invalid', 'canAdmit': false, 'message': 'This code was not found.', 'pass': null});
+      expect(unknown.pass, isNull);
+    });
+
+    test('a gate log line shows who issued the code and which officer handled it', () {
+      final log = GateLogEntry.fromJson({
+        'id': 1,
+        'time': '2026-10-14T09:00:00.000Z',
+        'action': 'entry',
+        'result': 'denied',
+        'reason': 'forged_qr',
+        'code': 'DEMO22',
+        'visitorName': 'Alice Smith',
+        'house': {'id': 9, 'number': 'House 24', 'street': 'Block B'},
+        'host': 'Ada Resident',
+        'createdBy': {'fullName': 'Ada Resident', 'role': 'resident', 'roleLabel': 'Resident'},
+        'officer': {'id': 5, 'fullName': 'Officer Sam'},
+      });
+      expect(log.isDenied, isTrue);
+      expect(log.houseLabel, 'House 24, Block B');
+      expect(log.createdByName, 'Ada Resident');
+      expect(log.officerName, 'Officer Sam');
+      expect(log.reasonText, 'Fake QR code');
+    });
+
+    test('dashboard numbers, streets, members and move requests', () {
+      final dashboard = EstateDashboard({'users': 5, 'streets': 2, 'houses': 4, 'recentPasses': [passJson()]});
+      expect(dashboard.users, 5);
+      expect(dashboard.insideNow, 0);
+      expect(dashboard.recentPasses.single.code, 'DEMO22');
+
+      final street = EstateStreet.fromJson({
+        'id': 2,
+        'name': 'Block B',
+        'houses': [
+          {'id': 9, 'number': 'House 24', 'residentCount': 1},
+          {'id': 10, 'number': 'House 11', 'residentCount': 0},
+        ],
+      });
+      expect(street.occupied, 1);
+
+      final member = EstateMember.fromJson({
+        'id': 4,
+        'role': 'estate_security',
+        'status': 'active',
+        'assignedGate': 'Main Gate',
+        'shift': null,
+        'createdAt': '2026-10-14T07:00:00.000Z',
+        'user': {'id': 5, 'fullName': 'Sam Okon', 'email': 'sam@example.com', 'phone': null, 'lastLoginAt': null},
+        'house': null,
+      });
+      expect(member.isSecurity, isTrue);
+      expect(member.initials, 'SO');
+
+      final move = ChangeRequest.fromJson({
+        'membershipId': 8,
+        'user': {'fullName': 'Ada Resident', 'email': 'ada@example.com'},
+        'requestedAt': '2026-10-14T07:00:00.000Z',
+        'current': {'house': {'id': 9, 'number': 'House 24', 'street': {'id': 2, 'name': 'Block B'}}, 'class': null},
+        'requested': {'house': {'id': 10, 'number': 'House 11', 'street': {'id': 2, 'name': 'Block B'}}, 'class': null},
+      });
+      expect(move.from, 'House 24, Block B');
+      expect(move.to, 'House 11, Block B');
+    });
+
+    test('house numbers can be typed as lists and ranges', () {
+      expect(parseHouseNumbers('1-3, 7'), ['1', '2', '3', '7']);
+      expect(parseHouseNumbers('House 3, Flat B\nFlat B'), ['House 3', 'Flat B']);
+      expect(parseHouseNumbers(' , '), isEmpty);
+    });
+
+    test('time windows read naturally', () {
+      final from = DateTime(2026, 10, 14, 9);
+      expect(formatWindow(from, DateTime(2026, 10, 14, 15)), '14 Oct, 9:00 AM – 3:00 PM');
+      expect(formatWindow(from, DateTime(2026, 10, 15, 9)), '14 Oct, 9:00 AM – 15 Oct, 9:00 AM');
+      expect(formatPassTime(DateTime(2026, 1, 1, 0, 5)), '12:05 AM');
+    });
+  });
+
+  group('estate screens', () {
+    testWidgets('the resident dashboard has its five tabs', (tester) async {
+      tallScreen(tester);
+      signInAs('resident');
+      await tester.pumpWidget(app(const ResidentDashboardScreen()));
+      await tester.pump();
+      for (final tab in ['Home', 'Passes', 'New Pass', 'Activity', 'Profile']) {
+        expect(find.text(tab), findsWidgets);
+      }
+      expect(find.text('Expecting a Visitor?'), findsOneWidget);
+    });
+
+    testWidgets('a visitor code needs a name before anything is sent', (tester) async {
+      tallScreen(tester);
+      signInAs('resident');
+      await tester.pumpWidget(app(const Scaffold(body: IssuePassForm())));
+      await tester.pump();
+      await tester.tap(find.text('Create Visitor Code'));
+      await tester.pump();
+      expect(find.text("Enter the visitor's name"), findsOneWidget);
+    });
+
+    testWidgets('the admin chooses the street and house a visitor is going to', (tester) async {
+      tallScreen(tester);
+      signInAs('estate_admin');
+      await tester.pumpWidget(app(const Scaffold(body: IssuePassForm(forAdmin: true))));
+      await tester.pump();
+      expect(find.text('Street'), findsOneWidget);
+      expect(find.text('House'), findsOneWidget);
+    });
+
+    testWidgets('the security terminal offers scanning and typing a code', (tester) async {
+      tallScreen(tester);
+      signInAs('estate_security');
+      await tester.pumpWidget(app(const EstateSecurityDashboardScreen()));
+      await tester.pump();
+      expect(find.text('Scan Visitor QR'), findsOneWidget);
+      expect(find.text('Type a Code'), findsOneWidget);
+      for (final tab in ['Terminal', 'Inside', 'Expected', 'Log', 'Profile']) {
+        expect(find.text(tab), findsWidgets);
+      }
+    });
+
+    testWidgets('the admin console has its six tabs and quick actions', (tester) async {
+      tallScreen(tester);
+      signInAs('estate_admin');
+      await tester.pumpWidget(app(const EstateAdminDashboardScreen()));
+      await tester.pump();
+      for (final tab in ['Overview', 'Residents', 'Approvals', 'Gate Logs', 'Security', 'Settings']) {
+        expect(find.text(tab), findsWidgets);
+      }
+      expect(find.text('Issue Code'), findsOneWidget);
+      expect(find.text('Create User'), findsOneWidget);
+      expect(find.text('Streets & Houses'), findsWidgets);
+    });
+
+    testWidgets('a failed load shows a retry button instead of crashing', (tester) async {
+      await tester.pumpWidget(app(Scaffold(
+        body: PagedList<int>(
+          load: (_) async => throw Exception('offline'),
+          itemBuilder: (_, i) => Text('$i'),
+          empty: const Text('empty'),
+        ),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsOneWidget);
+    });
+  });
+}

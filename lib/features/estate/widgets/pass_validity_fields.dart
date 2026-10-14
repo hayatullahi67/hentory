@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
-import '../models/estate_models.dart';
+import '../data/estate_models.dart';
 
 /// The day and time window a visitor code is allowed to work at the gate.
 class PassValidity {
