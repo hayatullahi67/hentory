@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 
+export '../../../core/models/paged.dart';
+
 // ---------------------------------------------------------------------------
 // Formatting
 // ---------------------------------------------------------------------------
@@ -489,16 +491,4 @@ class EstateNotice {
         postedBy: json['postedBy'] as String? ?? '',
         createdAt: _date(json['createdAt']) ?? DateTime.now(),
       );
-}
-
-/// One page of a list from the backend.
-class Paged<T> {
-  final List<T> items;
-  final int total;
-  final int page;
-  final int pageSize;
-
-  const Paged({required this.items, required this.total, required this.page, required this.pageSize});
-
-  bool get hasMore => page * pageSize < total;
 }

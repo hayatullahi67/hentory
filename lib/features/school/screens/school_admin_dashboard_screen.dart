@@ -5,7 +5,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../core/constants/enums.dart';
 import '../models/school_models.dart';
-import '../../super_admin/models/super_admin_models.dart';
 import 'emergency_broadcasts_screen.dart';
 
 class SchoolAdminDashboardScreen extends StatefulWidget {
@@ -16,6 +15,9 @@ class SchoolAdminDashboardScreen extends StatefulWidget {
   @override
   State<SchoolAdminDashboardScreen> createState() => _SchoolAdminDashboardScreenState();
 }
+
+/// Only active organisations reach this dashboard: PassPoint refuses the others at sign-in.
+const bool _organizationActive = true;
 
 class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen> {
   late int _currentIndex;
@@ -127,7 +129,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
 
   Widget _buildApprovalRequestCard(BuildContext context, SchoolApprovalRequestModel req) {
     final schoolService = SchoolService.instance;
-    final isActivated = SuperAdminService.instance.isOrganizationActivated('Apex Academy');
+    final isActivated = _organizationActive;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -209,7 +211,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
         children: [
           const SizedBox(height: 16),
 
-          if (!SuperAdminService.instance.isOrganizationActivated('Apex Academy'))
+          if (!_organizationActive)
             _buildPendingActivationBanner(entityName: 'Apex Academy'),
 
           // Header
@@ -490,7 +492,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
           ),
           const SizedBox(height: 16),
 
-          if (!SuperAdminService.instance.isOrganizationActivated('Apex Academy'))
+          if (!_organizationActive)
             _buildPendingActivationBanner(entityName: 'Apex Academy'),
 
           // Role Filter Chips
@@ -865,7 +867,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
       ),
       body: SafeArea(
         child: AnimatedBuilder(
-          animation: Listenable.merge([schoolService, SuperAdminService.instance]),
+          animation: Listenable.merge([schoolService]),
           builder: (context, child) {
             final pending = schoolService.approvalRequests.where((r) => r.status == AccountStatus.pending).toList();
 

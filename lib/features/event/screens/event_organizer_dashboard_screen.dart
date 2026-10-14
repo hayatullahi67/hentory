@@ -6,7 +6,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../scanner/screens/qr_scanner_screen.dart';
 import '../models/event_models.dart';
-import '../../super_admin/models/super_admin_models.dart';
 import 'create_event_screen.dart';
 
 class EventOrganizerDashboardScreen extends StatefulWidget {
@@ -18,6 +17,9 @@ class EventOrganizerDashboardScreen extends StatefulWidget {
   State<EventOrganizerDashboardScreen> createState() =>
       _EventOrganizerDashboardScreenState();
 }
+
+/// Only active organisations reach this dashboard: PassPoint refuses the others at sign-in.
+const bool _organizationActive = true;
 
 class _EventOrganizerDashboardScreenState
     extends State<EventOrganizerDashboardScreen> {
@@ -147,7 +149,7 @@ class _EventOrganizerDashboardScreenState
   }
 
   void _createInvitationFromTab(EventModel activeEvent) {
-    if (!SuperAdminService.instance.isOrganizationActivated(activeEvent.title)) {
+    if (!_organizationActive) {
       _showActivationGatedDialog(context, activeEvent.title);
       return;
     }
@@ -218,7 +220,7 @@ class _EventOrganizerDashboardScreenState
         children: [
           const SizedBox(height: 16),
 
-          if (!SuperAdminService.instance.isOrganizationActivated(activeEvent.title))
+          if (!_organizationActive)
             _buildPendingActivationBanner(entityName: activeEvent.title),
 
           // Event Switcher Card
@@ -781,7 +783,7 @@ class _EventOrganizerDashboardScreenState
                               if (!guest.isCheckedIn)
                                 ElevatedButton(
                                   onPressed: () {
-                                    if (!SuperAdminService.instance.isOrganizationActivated(activeEvent.title)) {
+                                    if (!_organizationActive) {
                                       _showActivationGatedDialog(context, activeEvent.title);
                                       return;
                                     }
@@ -856,7 +858,7 @@ class _EventOrganizerDashboardScreenState
           children: [
             const SizedBox(height: 16),
 
-            if (!SuperAdminService.instance.isOrganizationActivated(activeEvent.title))
+            if (!_organizationActive)
               _buildPendingActivationBanner(entityName: activeEvent.title),
 
             const Text(
@@ -1143,7 +1145,7 @@ class _EventOrganizerDashboardScreenState
       ),
       body: SafeArea(
         child: AnimatedBuilder(
-          animation: Listenable.merge([eventService, SuperAdminService.instance]),
+          animation: Listenable.merge([eventService]),
           builder: (context, child) {
             final activeEvent = eventService.activeEvent;
             final totalCapacity = activeEvent.totalCapacity;
