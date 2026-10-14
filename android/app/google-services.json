@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "121630374099",
+    "project_id": "passpoint-aae31",
+    "storage_bucket": "passpoint-aae31.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:121630374099:android:60f7d975008d4a86e2fc26",
+        "android_client_info": {
+          "package_name": "com.passpoint.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXRU-pHKGI3Lnies84zW_tIj8nHE5GtfI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
