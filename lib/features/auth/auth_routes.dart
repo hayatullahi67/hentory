@@ -3,7 +3,7 @@ import '../../core/constants/enums.dart';
 import 'welcome_role_picker_screen.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
-import 'pending_approval_screen.dart';
+import 'startup_screen.dart';
 
 // Dashboard imports
 import '../super_admin/screens/super_admin_dashboard_screen.dart';
@@ -45,13 +45,19 @@ Widget getDashboardForRole(UserRole role) {
 class AuthRoutes {
   AuthRoutes._();
 
-  static const String welcome = '/';
+  /// The first screen: restores a saved sign-in or moves on to [welcome].
+  static const String start = '/';
+  static const String welcome = '/welcome';
   static const String login = '/login';
   static const String register = '/register';
-  static const String pendingApproval = '/pending-approval';
 
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
+      case start:
+        return MaterialPageRoute(
+          builder: (_) => const StartupScreen(),
+          settings: settings,
+        );
       case welcome:
         return MaterialPageRoute(
           builder: (_) => const WelcomeRolePickerScreen(),
@@ -66,12 +72,6 @@ class AuthRoutes {
         final role = settings.arguments as UserRole? ?? UserRole.resident;
         return MaterialPageRoute(
           builder: (_) => RegisterScreen(selectedRole: role),
-          settings: settings,
-        );
-      case pendingApproval:
-        final role = settings.arguments as UserRole? ?? UserRole.resident;
-        return MaterialPageRoute(
-          builder: (_) => PendingApprovalScreen(role: role),
           settings: settings,
         );
       default:

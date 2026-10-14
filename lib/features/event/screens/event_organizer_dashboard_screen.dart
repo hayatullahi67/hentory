@@ -1,12 +1,12 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../scanner/screens/qr_scanner_screen.dart';
 import '../models/event_models.dart';
 import '../../super_admin/models/super_admin_models.dart';
 import 'create_event_screen.dart';
-import '../../auth/login_screen.dart';
 
 class EventOrganizerDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -1105,11 +1105,7 @@ class _EventOrganizerDashboardScreenState
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -1138,11 +1134,7 @@ class _EventOrganizerDashboardScreenState
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

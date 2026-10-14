@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../core/constants/enums.dart';
 import '../models/school_models.dart';
 import '../../super_admin/models/super_admin_models.dart';
 import 'emergency_broadcasts_screen.dart';
-import '../../auth/login_screen.dart';
 
 class SchoolAdminDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -807,11 +807,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -860,11 +856,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

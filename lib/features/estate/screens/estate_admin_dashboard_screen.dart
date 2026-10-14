@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../core/constants/enums.dart';
@@ -7,7 +8,6 @@ import '../widgets/create_estate_user_sheet.dart';
 import 'invite_visitor_screen.dart';
 import 'property_blocks_screen.dart';
 import '../../super_admin/models/super_admin_models.dart';
-import '../../auth/login_screen.dart';
 
 class EstateAdminDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -1197,11 +1197,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -1233,11 +1229,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

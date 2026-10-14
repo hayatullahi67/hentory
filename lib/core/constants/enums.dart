@@ -52,6 +52,7 @@ extension OrganizationTypeExtension on OrganizationType {
         return [
           UserRole.schoolAdmin,
           UserRole.teacher,
+          UserRole.parent,
           UserRole.schoolSecurity,
         ];
       case OrganizationType.event:

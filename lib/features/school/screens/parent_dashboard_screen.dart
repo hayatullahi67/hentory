@@ -1,12 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../models/school_models.dart';
 import 'create_pickup_pass_screen.dart';
 import 'child_attendance_screen.dart';
-import '../../auth/login_screen.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -1351,11 +1351,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -1384,11 +1380,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

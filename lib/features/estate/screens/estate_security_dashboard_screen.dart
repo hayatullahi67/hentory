@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../core/constants/enums.dart';
@@ -6,7 +7,6 @@ import '../../../core/services/account_service.dart';
 import '../../scanner/screens/qr_scanner_screen.dart';
 import '../../scanner/widgets/manual_code_sheet.dart';
 import '../models/estate_models.dart';
-import '../../auth/login_screen.dart';
 
 class EstateSecurityDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -717,11 +717,7 @@ class _EstateSecurityDashboardScreenState
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

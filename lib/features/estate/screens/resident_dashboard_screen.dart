@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../core/constants/enums.dart';
 import '../../../core/services/account_service.dart';
 import '../models/estate_models.dart';
 import '../widgets/pass_validity_fields.dart';
-import '../../auth/login_screen.dart';
 
 class ResidentDashboardScreen extends StatefulWidget {
   final int initialIndex;
@@ -1235,11 +1235,7 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -1310,11 +1306,7 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

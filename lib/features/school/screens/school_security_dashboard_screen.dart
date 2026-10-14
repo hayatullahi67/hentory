@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../scanner/widgets/manual_code_sheet.dart';
 import '../models/school_models.dart';
-import '../../auth/login_screen.dart';
 import 'school_gate_scanner_screen.dart';
 
 class SchoolSecurityDashboardScreen extends StatefulWidget {
@@ -616,11 +616,7 @@ class _SchoolSecurityDashboardScreenState
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],

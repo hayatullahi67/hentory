@@ -3,179 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:passpoint/core/constants/enums.dart';
 import 'package:passpoint/core/theme/app_theme.dart';
 import 'package:passpoint/core/widgets/widgets.dart';
-import 'package:passpoint/features/auth/register_screen.dart';
 import 'package:passpoint/features/estate/models/estate_models.dart';
 import 'package:passpoint/features/estate/screens/estate_admin_dashboard_screen.dart';
 import 'package:passpoint/features/estate/screens/resident_dashboard_screen.dart';
-import 'package:passpoint/core/services/account_service.dart';
 import 'package:passpoint/features/school/models/school_models.dart';
 
 void main() {
-  Widget createWidgetUnderTest({UserRole role = UserRole.resident}) {
-    return MaterialApp(
-      theme: AppTheme.lightTheme,
-      home: RegisterScreen(selectedRole: role),
-    );
-  }
-
-  testWidgets('Step 1 renders clean header, organization dropdown, credentials, and Continue button', (WidgetTester tester) async {
-    await tester.pumpWidget(createWidgetUnderTest());
-    await tester.pumpAndSettle();
-
-    // Verify clean header
-    expect(find.text('Create your account'), findsOneWidget);
-    expect(find.text('Step 1 of 2'), findsOneWidget);
-
-    // Verify Organization Type dropdown label and selected initial value
-    expect(find.text('Organization Type'), findsOneWidget);
-    expect(find.text('Estate'), findsOneWidget);
-
-    // Verify credential inputs
-    expect(find.text('Full Name'), findsOneWidget);
-    expect(find.text('Email Address'), findsOneWidget);
-    expect(find.text('Phone Number'), findsOneWidget);
-    expect(find.text('Password'), findsOneWidget);
-    expect(find.text('Confirm Password'), findsOneWidget);
-
-    // Continue button is present
-    expect(find.text('Continue'), findsOneWidget);
-
-    // Role-specific fields should NOT be present on Step 1
-    expect(find.text('Select your role'), findsNothing);
-    expect(find.text('Select Estate'), findsNothing);
-  });
-
-  testWidgets('Continue button validates Step 1 fields before proceeding', (WidgetTester tester) async {
-    await tester.pumpWidget(createWidgetUnderTest());
-    await tester.pumpAndSettle();
-
-    // Tap Continue with empty inputs
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // Expect validation errors
-    expect(find.text('Please enter your full name'), findsOneWidget);
-    expect(find.text('Please enter your email address'), findsOneWidget);
-    expect(find.text('Please enter your phone number'), findsOneWidget);
-
-    // Should remain on Step 1
-    expect(find.text('Create your account'), findsOneWidget);
-  });
-
-  testWidgets('Completing Step 1 and Step 2 navigates directly to Dashboard (no pending approval screen)', (WidgetTester tester) async {
-    await tester.pumpWidget(createWidgetUnderTest());
-    await tester.pumpAndSettle();
-
-    // Fill valid Step 1 inputs
-    final fields = find.byType(TextFormField);
-    expect(fields, findsNWidgets(5));
-
-    await tester.enterText(fields.at(0), 'Jane Resident');
-    await tester.enterText(fields.at(1), 'jane@estate.com');
-    await tester.enterText(fields.at(2), '+2348012345678');
-    await tester.enterText(fields.at(3), 'password123');
-    await tester.enterText(fields.at(4), 'password123');
-    await tester.pumpAndSettle();
-
-    // Tap Continue
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // Verify transition to Step 2
-    expect(find.text('Select your role'), findsOneWidget);
-    expect(find.text('Step 2 of 2'), findsOneWidget);
-
-    // Verify Estate role dropdown
-    expect(find.text('Select Role in Estate'), findsOneWidget);
-    expect(find.text('Estate Resident'), findsOneWidget);
-
-    // Resident fields are shown
-    expect(find.text('Select Estate'), findsOneWidget);
-
-    // Tap the first TextFormField in Step 2 to open estate modal
-    final step2Fields = find.byType(TextFormField);
-    await tester.tap(step2Fields.at(0));
-    await tester.pumpAndSettle();
-
-    // Select estate from bottom sheet
-    await tester.tap(find.text('Greenwood Heights Estate'));
-    await tester.pumpAndSettle();
-
-    // Street and house are picked from the admin-uploaded lists, not typed
-    expect(find.text('Street'), findsOneWidget);
-    await tester.tap(step2Fields.at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Block B'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(step2Fields.at(2));
-    await tester.pumpAndSettle();
-    expect(find.text('House 02'), findsNothing); // Block A house is not offered
-    await tester.tap(find.text('House 24'));
-    await tester.pumpAndSettle();
-
-    // Tap Complete Registration
-    await tester.tap(find.text('Complete Registration'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 700));
-    await tester.pumpAndSettle();
-
-    // DIRECTLY IN RESIDENT DASHBOARD! No pending approval screen!
-    expect(find.byType(ResidentDashboardScreen), findsOneWidget);
-    expect(find.text('Pending Approval'), findsNothing);
-  });
-
-  testWidgets('Selecting School via dropdown in Step 1 shows School roles on Step 2 without Portal Link', (WidgetTester tester) async {
-    await tester.pumpWidget(createWidgetUnderTest());
-    await tester.pumpAndSettle();
-
-    // Open Organization Type dropdown and select School
-    await tester.tap(find.text('Estate'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('School').last);
-    await tester.pumpAndSettle();
-
-    // Fill valid Step 1 inputs
-    final fields = find.byType(TextFormField);
-    expect(fields, findsNWidgets(5));
-
-    await tester.enterText(fields.at(0), 'Mr. David');
-    await tester.enterText(fields.at(1), 'david@school.com');
-    await tester.enterText(fields.at(2), '+2348098765432');
-    await tester.enterText(fields.at(3), 'password123');
-    await tester.enterText(fields.at(4), 'password123');
-    await tester.pumpAndSettle();
-
-    // Tap Continue
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // Step 2 shows School role dropdown
-    expect(find.text('Select your role'), findsOneWidget);
-    expect(find.text('Select Role in School'), findsOneWidget);
-    expect(find.text('School Admin'), findsOneWidget);
-
-    // Open Role dropdown to verify options
-    await tester.tap(find.text('School Admin'));
-    await tester.pumpAndSettle();
-
-    // Verify School roles in dropdown
-    expect(find.text('Teacher'), findsOneWidget);
-    expect(find.text('School Security'), findsOneWidget);
-
-    // Ensure Parent / School Portal Linking is absent
-    expect(find.text('Parent'), findsNothing);
-    expect(find.text('SCHOOL PORTAL LINKING'), findsNothing);
-
-    // Select Teacher role from dropdown
-    await tester.tap(find.text('Teacher').last);
-    await tester.pumpAndSettle();
-
-    // Teacher placement fields appear
-    expect(find.text('Select Assigned School'), findsOneWidget);
-    expect(find.text('Assigned Class / Grade'), findsOneWidget);
-  });
-
   testWidgets('ResidentDashboardScreen renders PasspointBottomNavBar with 5 tabs and switches views', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -230,32 +63,6 @@ void main() {
     expect(find.text('Verified Resident'), findsOneWidget);
     expect(find.text('Sign Out of Account'), findsOneWidget);
     expect(find.text('Multiple Accounts'), findsOneWidget);
-  });
-
-  test('AccountService manages mock accounts and switches active session cleanly', () {
-    final accountService = AccountService.instance;
-    final accounts = accountService.savedAccounts;
-
-    // Check we have mock accounts covering essential roles
-    expect(accounts.length, greaterThanOrEqualTo(7));
-    expect(accounts.any((a) => a.role == UserRole.resident), isTrue);
-    expect(accounts.any((a) => a.role == UserRole.estateAdmin), isTrue);
-    expect(accounts.any((a) => a.role == UserRole.parent), isTrue);
-    expect(accounts.any((a) => a.role == UserRole.teacher), isTrue);
-    expect(accounts.any((a) => a.role == UserRole.eventOrganizer), isTrue);
-    expect(accounts.any((a) => a.role == UserRole.superAdmin), isTrue);
-
-    // Test switching account
-    final initialId = accountService.currentAccount.id;
-    final targetAccount = accounts.firstWhere((a) => a.id != initialId);
-    
-    accountService.switchAccount(targetAccount.id);
-    expect(accountService.currentAccount.id, equals(targetAccount.id));
-    expect(accountService.currentAccount.fullName, equals(targetAccount.fullName));
-
-    // Switch back to initial
-    accountService.switchAccount(initialId);
-    expect(accountService.currentAccount.id, equals(initialId));
   });
 
   test('EstateService only admits a visitor code inside its time window and logs issuer and officer', () {
@@ -439,33 +246,5 @@ void main() {
     schoolService.deleteClass(sss2.id);
   });
 
-  testWidgets('AccountSwitcherSheet renders modal with active account and other mock accounts', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => AccountSwitcherSheet.show(context),
-              child: const Text('Open Switcher'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
 
-    // Tap button to open AccountSwitcherSheet
-    await tester.tap(find.text('Open Switcher'));
-    await tester.pumpAndSettle();
-
-    // Sheet shows header
-    expect(find.text('Switch Account'), findsOneWidget);
-    expect(find.text('OTHER LOGGED-IN ACCOUNTS'), findsOneWidget);
-    expect(find.text('Log into Another Account'), findsOneWidget);
-
-    // Active account has ACTIVE label
-    expect(find.text('ACTIVE'), findsOneWidget);
-  });
 }
-

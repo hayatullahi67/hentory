@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'core/api/api.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_routes.dart';
+import 'features/auth/choose_password_screen.dart';
 
 /// Lets code outside the widget tree (the API client) move between screens.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -13,6 +14,14 @@ void main() {
   // account suspended), go back to the login screen.
   ApiClient.instance.onSessionEnded.listen((_) {
     appNavigatorKey.currentState?.pushNamedAndRemoveUntil(AuthRoutes.login, (_) => false);
+  });
+
+  // An admin-created account tried to do something before choosing its own password.
+  ApiClient.instance.onPasswordChangeRequired.listen((_) {
+    appNavigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const ChoosePasswordScreen()),
+      (_) => false,
+    );
   });
 
   runApp(const MyApp());
@@ -29,7 +38,7 @@ class MyApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
-      initialRoute: AuthRoutes.welcome,
+      initialRoute: AuthRoutes.start,
       onGenerateRoute: AuthRoutes.onGenerateRoute,
       debugShowCheckedModeBanner: false,
     );

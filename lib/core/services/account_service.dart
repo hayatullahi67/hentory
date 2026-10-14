@@ -1,231 +1,198 @@
 import 'package:flutter/material.dart';
+import '../api/api.dart';
 import '../constants/enums.dart';
-import '../theme/app_colors.dart';
+import '../models/account_models.dart';
 
-class AccountSession {
-  final String id;
-  final String fullName;
-  final String email;
-  final UserRole role;
-  final String organizationName;
-  final String detail;
-  final Color avatarColor;
-  final DateTime lastActive;
-
-  const AccountSession({
-    required this.id,
-    required this.fullName,
-    required this.email,
-    required this.role,
-    required this.organizationName,
-    required this.detail,
-    required this.avatarColor,
-    required this.lastActive,
-  });
-
-  AccountSession copyWith({
-    String? id,
-    String? fullName,
-    String? email,
-    UserRole? role,
-    String? organizationName,
-    String? detail,
-    Color? avatarColor,
-    DateTime? lastActive,
-  }) {
-    return AccountSession(
-      id: id ?? this.id,
-      fullName: fullName ?? this.fullName,
-      email: email ?? this.email,
-      role: role ?? this.role,
-      organizationName: organizationName ?? this.organizationName,
-      detail: detail ?? this.detail,
-      avatarColor: avatarColor ?? this.avatarColor,
-      lastActive: lastActive ?? this.lastActive,
-    );
-  }
-
-  String get initials {
-    final parts = fullName.trim().split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    } else if (parts.isNotEmpty && parts[0].isNotEmpty) {
-      return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
-    }
-    return 'PP';
-  }
-}
-
+/// The signed-in user and their accounts (memberships), kept in step with
+/// the backend. Every sign-in, sign-up, account switch and sign-out goes
+/// through here.
 class AccountService extends ChangeNotifier {
-  AccountService._internal() {
-    _initializeMockAccounts();
-  }
-
-  static final AccountService instance = AccountService._internal();
-
-  final List<AccountSession> _savedAccounts = [];
-  String _activeAccountId = 'acc_resident_ola';
-
-  List<AccountSession> get savedAccounts => List.unmodifiable(_savedAccounts);
-  String get activeAccountId => _activeAccountId;
-
-  AccountSession get currentAccount {
-    return _savedAccounts.firstWhere(
-      (a) => a.id == _activeAccountId,
-      orElse: () => _savedAccounts.first,
-    );
-  }
-
-  /// Name of the signed-in user when they hold [role], otherwise [fallback].
-  String nameForRole(UserRole role, {required String fallback}) {
-    final account = currentAccount;
-    return account.role == role ? account.fullName : fallback;
-  }
-
-  void _initializeMockAccounts() {
-    _savedAccounts.addAll([
-      AccountSession(
-        id: 'acc_resident_ola',
-        fullName: 'Ola Oladimeji',
-        email: 'ola@passpoint.com',
-        role: UserRole.resident,
-        organizationName: 'Emerald Court Estate',
-        detail: 'Block B • Unit 24',
-        avatarColor: AppColors.primaryGold,
-        lastActive: DateTime.now(),
-      ),
-      AccountSession(
-        id: 'acc_admin_sarah',
-        fullName: 'Sarah Jenkins',
-        email: 'sarah@emerald.com',
-        role: UserRole.estateAdmin,
-        organizationName: 'Emerald Court Estate',
-        detail: 'Estate Operations Manager',
-        avatarColor: const Color(0xFF2563EB),
-        lastActive: DateTime.now().subtract(const Duration(minutes: 15)),
-      ),
-      AccountSession(
-        id: 'acc_parent_ola',
-        fullName: 'Ola Oladimeji',
-        email: 'ola.parent@passpoint.com',
-        role: UserRole.parent,
-        organizationName: 'Apex Academy',
-        detail: 'Parent of David & Sarah',
-        avatarColor: const Color(0xFF059669),
-        lastActive: DateTime.now().subtract(const Duration(hours: 1)),
-      ),
-      AccountSession(
-        id: 'acc_school_marcus',
-        fullName: 'Dr. Marcus Vance',
-        email: 'principal@apex.com',
-        role: UserRole.schoolAdmin,
-        organizationName: 'Apex Academy',
-        detail: 'Campus Administrator',
-        avatarColor: const Color(0xFF7C3AED),
-        lastActive: DateTime.now().subtract(const Duration(hours: 3)),
-      ),
-      AccountSession(
-        id: 'acc_teacher_michael',
-        fullName: 'Mr. Michael Johnson',
-        email: 'michael@apex.com',
-        role: UserRole.teacher,
-        organizationName: 'Apex Academy',
-        detail: 'Lead Teacher • Primary 3',
-        avatarColor: const Color(0xFFD97706),
-        lastActive: DateTime.now().subtract(const Duration(hours: 5)),
-      ),
-      AccountSession(
-        id: 'acc_event_david',
-        fullName: 'David Vance',
-        email: 'david@techfest.org',
-        role: UserRole.eventOrganizer,
-        organizationName: 'Lagos Tech Summit 2026',
-        detail: 'Lead Organizer & Coordinator',
-        avatarColor: const Color(0xFFDC2626),
-        lastActive: DateTime.now().subtract(const Duration(days: 1)),
-      ),
-      AccountSession(
-        id: 'acc_sec_estate',
-        fullName: 'Officer Mike Johnson',
-        email: 'mike.sec@emerald.com',
-        role: UserRole.estateSecurity,
-        organizationName: 'Emerald Court Estate',
-        detail: 'Gate 1 Lead Security Officer',
-        avatarColor: const Color(0xFF0284C7),
-        lastActive: DateTime.now().subtract(const Duration(minutes: 5)),
-      ),
-      AccountSession(
-        id: 'acc_sec_school',
-        fullName: 'Officer David Adeleke',
-        email: 'david.sec@apex.com',
-        role: UserRole.schoolSecurity,
-        organizationName: 'Apex Academy',
-        detail: 'Campus Main Gate Officer',
-        avatarColor: const Color(0xFF10B981),
-        lastActive: DateTime.now().subtract(const Duration(minutes: 10)),
-      ),
-      AccountSession(
-        id: 'acc_sec_event',
-        fullName: 'Officer Sam Okon',
-        email: 'sam.sec@techfest.org',
-        role: UserRole.eventSecurity,
-        organizationName: 'Lagos Tech Summit 2026',
-        detail: 'Access Control Gate 1 Lead',
-        avatarColor: const Color(0xFFE11D48),
-        lastActive: DateTime.now().subtract(const Duration(minutes: 20)),
-      ),
-      AccountSession(
-        id: 'acc_super_alex',
-        fullName: 'Alexander Wright',
-        email: 'alex@passpoint.com',
-        role: UserRole.superAdmin,
-        organizationName: 'PassPoint Global',
-        detail: 'Super Administrator',
-        avatarColor: const Color(0xFF0F172A),
-        lastActive: DateTime.now().subtract(const Duration(days: 2)),
-      ),
-    ]);
-  }
-
-  void switchAccount(String accountId) {
-    if (_savedAccounts.any((a) => a.id == accountId)) {
-      _activeAccountId = accountId;
-      final index = _savedAccounts.indexWhere((a) => a.id == accountId);
-      if (index != -1) {
-        _savedAccounts[index] = _savedAccounts[index].copyWith(
-          lastActive: DateTime.now(),
-        );
-      }
+  AccountService._() {
+    // A session that ended on the backend leaves nobody signed in here either.
+    _api.onSessionEnded.listen((_) {
+      _user = null;
+      _memberships = const [];
+      _active = null;
       notifyListeners();
+    });
+  }
+
+  static final AccountService instance = AccountService._();
+
+  final ApiClient _api = ApiClient.instance;
+
+  AppUser? _user;
+  List<Membership> _memberships = const [];
+  Membership? _active;
+
+  /// The signed-in person, or null when nobody is signed in.
+  AppUser? get user => _user;
+
+  /// Every account the user has, including pending and suspended ones.
+  List<Membership> get memberships => List.unmodifiable(_memberships);
+
+  /// The account this session is acting as, or null until one is chosen.
+  Membership? get activeMembership => _active;
+
+  bool get isSignedIn => _user != null;
+
+  /// Name of the signed-in user when they are acting as [role], otherwise [fallback].
+  String nameForRole(UserRole role, {required String fallback}) {
+    final user = _user;
+    if (user == null) return fallback;
+    if (role == UserRole.superAdmin) return user.isSuperAdmin ? user.fullName : fallback;
+    return _active?.role == role ? user.fullName : fallback;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Signing in and out
+  // ---------------------------------------------------------------------------
+
+  /// Restores the sign-in saved on the phone. Returns false when there is none
+  /// or it has ended.
+  Future<bool> restore() async {
+    if (!await _api.hasSession()) return false;
+    try {
+      await refreshProfile();
+      return true;
+    } on ApiException catch (error) {
+      if (error.code == 'SESSION_ENDED') return false;
+      rethrow;
     }
   }
 
-  void addOrUpdateAccount(AccountSession account) {
-    final index = _savedAccounts.indexWhere(
-      (a) =>
-          a.id == account.id ||
-          (a.email.toLowerCase() == account.email.toLowerCase() &&
-              a.role == account.role &&
-              a.organizationName.toLowerCase() ==
-                  account.organizationName.toLowerCase()),
+  /// Signs in with an email or phone number and a password.
+  Future<void> login({required String identifier, required String password}) async {
+    final reply = await _api.post(
+      '/api/auth/login',
+      body: {'identifier': identifier.trim(), 'password': password},
+      auth: false,
     );
+    await _api.saveSession(reply);
+    _apply(reply);
+  }
 
-    if (index != -1) {
-      _savedAccounts[index] = account.copyWith(lastActive: DateTime.now());
-      _activeAccountId = _savedAccounts[index].id;
-    } else {
-      _savedAccounts.insert(0, account);
-      _activeAccountId = account.id;
+  /// Creates an account (or adds a registration to an existing one, when the
+  /// email is already registered and the password matches). Returns true when
+  /// the user must now type the code sent to their email.
+  Future<bool> register(Map<String, dynamic> body) async {
+    final reply = await _api.post('/api/auth/register', body: body, auth: false);
+    await _api.saveSession(reply);
+    _apply(reply);
+    return reply['emailVerificationRequired'] as bool? ?? false;
+  }
+
+  /// Opens one of the user's accounts.
+  Future<void> selectMembership(int membershipId) async {
+    final reply = await _api.post('/api/auth/select-membership', body: {'membershipId': membershipId});
+    await _api.saveSession(reply);
+    _apply(reply);
+  }
+
+  /// Reloads the user and their accounts from the backend.
+  Future<void> refreshProfile() async {
+    final reply = await _api.get('/api/auth/me');
+    _apply(reply);
+  }
+
+  /// Signs out of this phone.
+  Future<void> logout() async {
+    final refreshToken = await _api.refreshToken;
+    if (refreshToken != null) {
+      try {
+        await _api.post('/api/auth/logout', body: {'refreshToken': refreshToken}, auth: false);
+      } on ApiException {
+        // Signed out here regardless; the backend session simply expires.
+      }
     }
+    await _clear();
+  }
+
+  /// Signs out of every phone and computer this account is signed in on.
+  Future<void> logoutEverywhere() async {
+    try {
+      await _api.post('/api/auth/logout-all');
+    } on ApiException {
+      // Still sign out here.
+    }
+    await _clear();
+  }
+
+  /// Forgets the user on this phone without telling the backend (used when the
+  /// session has already ended).
+  Future<void> forget() => _clear();
+
+  Future<void> _clear() async {
+    await _api.clearSession();
+    _user = null;
+    _memberships = const [];
+    _active = null;
     notifyListeners();
   }
 
-  void removeAccount(String accountId) {
-    if (_savedAccounts.length <= 1) return;
+  // ---------------------------------------------------------------------------
+  // Email codes and passwords
+  // ---------------------------------------------------------------------------
 
-    _savedAccounts.removeWhere((a) => a.id == accountId);
-    if (_activeAccountId == accountId) {
-      _activeAccountId = _savedAccounts.first.id;
+  /// Confirms the email address with the 6-digit code that was sent to it.
+  Future<void> verifyEmail(String code) async {
+    final reply = await _api.post('/api/auth/verify-email', body: {'code': code.trim()});
+    _apply(reply);
+  }
+
+  /// Sends a new confirmation code. Returns the backend's message.
+  Future<String> resendVerificationCode() async {
+    final reply = await _api.post('/api/auth/verify-email/resend');
+    return reply['message'] as String? ?? 'We sent you a new code.';
+  }
+
+  /// Emails a reset code, if the address belongs to an account.
+  Future<String> forgotPassword(String email) async {
+    final reply = await _api.post('/api/auth/forgot-password', body: {'email': email.trim()}, auth: false);
+    return reply['message'] as String? ?? 'If that email has an account, we sent it a code.';
+  }
+
+  /// Sets a new password with the code from the reset email.
+  Future<String> resetPassword({required String email, required String code, required String newPassword}) async {
+    final reply = await _api.post(
+      '/api/auth/reset-password',
+      body: {'email': email.trim(), 'code': code.trim(), 'newPassword': newPassword},
+      auth: false,
+    );
+    return reply['message'] as String? ?? 'Your password has been reset.';
+  }
+
+  /// Changes the password of the signed-in user.
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    await _api.post(
+      '/api/profile/change-password',
+      body: {'currentPassword': currentPassword, 'newPassword': newPassword},
+    );
+    await refreshProfile();
+  }
+
+  /// Loads a backend reply without a network call. Only for the automated tests.
+  @visibleForTesting
+  void debugApply(Map<String, dynamic> reply) => _apply(reply);
+
+  // ---------------------------------------------------------------------------
+
+  void _apply(Map<String, dynamic> reply) {
+    final user = reply['user'];
+    if (user is Map<String, dynamic>) _user = AppUser.fromJson(user);
+
+    final memberships = reply['memberships'];
+    if (memberships is List) {
+      _memberships = memberships
+          .whereType<Map<String, dynamic>>()
+          .map(Membership.fromJson)
+          .whereType<Membership>()
+          .toList();
+    }
+
+    if (reply.containsKey('activeMembership')) {
+      final active = reply['activeMembership'];
+      _active = active is Map<String, dynamic> ? Membership.fromJson(active) : null;
     }
     notifyListeners();
   }

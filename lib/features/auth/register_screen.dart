@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/enums.dart';
+import '../../core/models/account_models.dart';
+import '../../core/services/account_service.dart';
+import '../../core/services/directory_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/picker_sheet.dart';
 import '../../core/widgets/widgets.dart';
-import '../estate/models/estate_models.dart';
-import '../super_admin/models/super_admin_models.dart';
-import 'auth_routes.dart';
+import 'auth_flow.dart';
+import 'forgot_password_screen.dart';
 
+/// Sign-up in two steps: personal details, then the role and what that role
+/// needs (a new estate's details, or the estate, street and house to join...).
+///
+/// Signing up with an email that already has an account adds this
+/// registration to that account, once its password is entered.
 class RegisterScreen extends StatefulWidget {
   final UserRole selectedRole;
 
@@ -16,63 +24,86 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
+  static const _schoolTypes = {
+    'nursery': 'Nursery',
+    'primary': 'Primary',
+    'secondary': 'Secondary',
+    'other': 'Other',
+  };
+
   final _step1FormKey = GlobalKey<FormState>();
   final _step2FormKey = GlobalKey<FormState>();
 
-  int _currentStep = 0; // 0: Step 1 (Account & Org), 1: Step 2 (Role & Profile)
+  int _currentStep = 0;
   late OrganizationType _selectedOrgType;
   late UserRole _selectedRole;
 
-  // Step 1 Controllers
+  // Step 1
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // Estate Admin Controllers
+  // New organisation details (admin roles)
   final _estateNameController = TextEditingController();
   final _estateAddressController = TextEditingController();
   final _estateCityController = TextEditingController();
   final _estateHousesController = TextEditingController();
-
-  // Resident Controllers
-  final _residentEstateController = TextEditingController();
-  final _residentBlockController = TextEditingController();
-  final _residentHouseController = TextEditingController();
-
-  // School Admin Controllers
   final _schoolNameController = TextEditingController();
-  final _schoolTypeController = TextEditingController();
-  final _schoolAddressController = TextEditingController();
-
-  // Teacher Controllers
-  final _teacherSchoolController = TextEditingController();
-  final _teacherClassController = TextEditingController();
-
-  // Security Controllers
-  final _securityOrgNameController = TextEditingController();
-  final _securityGuardIdController = TextEditingController();
-
-  // Event Organizer Controllers
+  final _schoolLocationController = TextEditingController();
+  String? _schoolType;
   final _organizerNameController = TextEditingController();
-  final _organizerDetailsController = TextEditingController();
+  final _organizerDescriptionController = TextEditingController();
+
+  // Things picked from the backend's lists (joining roles)
+  PickItem? _estate;
+  PickItem? _street;
+  PickItem? _house;
+  PickItem? _school;
+  PickItem? _schoolClass;
+  PickItem? _event;
 
   bool _isLoading = false;
+
+  /// True when an already signed-in user is adding another registration.
+  bool get _isJoining => AccountService.instance.isSignedIn;
 
   @override
   void initState() {
     super.initState();
-    var initialRole = widget.selectedRole;
-    if (initialRole == UserRole.parent) {
-      initialRole = UserRole.schoolAdmin;
-    }
+    final initialRole = widget.selectedRole == UserRole.superAdmin ? UserRole.resident : widget.selectedRole;
     _selectedOrgType = getOrganizationTypeForRole(initialRole);
-    if (!_selectedOrgType.availableRoles.contains(initialRole)) {
-      _selectedRole = _selectedOrgType.availableRoles.first;
-    } else {
-      _selectedRole = initialRole;
+    _selectedRole = _selectedOrgType.availableRoles.contains(initialRole) ? initialRole : _selectedOrgType.availableRoles.first;
+
+    final user = AccountService.instance.user;
+    if (user != null) {
+      _nameController.text = user.fullName;
+      _emailController.text = user.email;
+      _phoneController.text = user.phone ?? '';
     }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _nameController,
+      _emailController,
+      _phoneController,
+      _passwordController,
+      _confirmPasswordController,
+      _estateNameController,
+      _estateAddressController,
+      _estateCityController,
+      _estateHousesController,
+      _schoolNameController,
+      _schoolLocationController,
+      _organizerNameController,
+      _organizerDescriptionController,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   void _selectOrganizationType(OrganizationType type) {
@@ -85,203 +116,167 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
   }
 
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _phoneController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
-    _estateNameController.dispose();
-    _estateAddressController.dispose();
-    _estateCityController.dispose();
-    _estateHousesController.dispose();
-    _residentEstateController.dispose();
-    _residentBlockController.dispose();
-    _residentHouseController.dispose();
-    _schoolNameController.dispose();
-    _schoolTypeController.dispose();
-    _schoolAddressController.dispose();
-    _teacherSchoolController.dispose();
-    _teacherClassController.dispose();
-    _securityOrgNameController.dispose();
-    _securityGuardIdController.dispose();
-    _organizerNameController.dispose();
-    _organizerDetailsController.dispose();
-    super.dispose();
-  }
+  // ---------------------------------------------------------------------------
+  // Pickers
+  // ---------------------------------------------------------------------------
 
-  // Verification lists for dropdown simulations
-  final List<String> _mockEstates = [
-    'Greenwood Heights Estate',
-    'Oakwood Valley Estate',
-    'Sherwood Luxury Residences',
-    'Summit View Heights',
-  ];
-
-  final List<String> _mockSchools = [
-    'St. Jude Academy',
-    'Brookside International School',
-    'Kingsway Science High',
-    'Lighthouse Prep School',
-  ];
-
-  void _showSelectorDialog({
-    required String title,
-    required List<String> options,
-    required TextEditingController controller,
-    VoidCallback? onSelected,
-  }) {
-    showModalBottomSheet(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              const Divider(color: AppColors.border, height: 1),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: options.length,
-                  itemBuilder: (context, index) {
-                    final option = options[index];
-                    return ListTile(
-                      title: Text(
-                        option,
-                        style: const TextStyle(color: AppColors.textPrimary),
-                      ),
-                      onTap: () {
-                        setState(() {
-                          if (controller.text != option) onSelected?.call();
-                          controller.text = option;
-                        });
-                        Navigator.pop(context);
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  Future<void> _pickEstate() async {
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select Your Estate',
+      searchable: true,
+      load: (search) => DirectoryService.instance.estates(search: search),
+      emptyMessage: 'No estates are open for sign-up yet.',
     );
-  }
-
-  void _showHouseSelector() {
-    final street = _residentBlockController.text.trim();
-    if (street.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Select your street first.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
+    if (picked != null && picked.id != _estate?.id) {
+      setState(() {
+        _estate = picked;
+        _street = null;
+        _house = null;
+      });
     }
-    _showSelectorDialog(
-      title: 'Select Your House on $street',
-      options: EstateService.instance
-          .housesOn(street)
-          .map((h) => h.houseNumber)
-          .toList(),
-      controller: _residentHouseController,
-    );
   }
+
+  Future<void> _pickStreet() async {
+    final estate = _estate;
+    if (estate == null) return _hint('Select your estate first.');
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select Your Street',
+      load: (_) => DirectoryService.instance.streets(estate.id),
+      emptyMessage: 'This estate has not added its streets yet. Ask your estate admin.',
+    );
+    if (picked != null && picked.id != _street?.id) {
+      setState(() {
+        _street = picked;
+        _house = null;
+      });
+    }
+  }
+
+  Future<void> _pickHouse() async {
+    final estate = _estate;
+    final street = _street;
+    if (estate == null || street == null) return _hint('Select your street first.');
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select Your House on ${street.label}',
+      load: (_) => DirectoryService.instance.houses(estate.id, street.id),
+      emptyMessage: 'No houses have been added on this street yet.',
+    );
+    if (picked != null) setState(() => _house = picked);
+  }
+
+  Future<void> _pickSchool() async {
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select the School',
+      searchable: true,
+      load: (search) => DirectoryService.instance.schools(search: search),
+      emptyMessage: 'No schools are open for sign-up yet.',
+    );
+    if (picked != null && picked.id != _school?.id) {
+      setState(() {
+        _school = picked;
+        _schoolClass = null;
+      });
+    }
+  }
+
+  Future<void> _pickClass() async {
+    final school = _school;
+    if (school == null) return _hint('Select your school first.');
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select Your Class',
+      load: (_) => DirectoryService.instance.classes(school.id),
+      emptyMessage: 'This school has not added its classes yet. Ask your school admin.',
+    );
+    if (picked != null) setState(() => _schoolClass = picked);
+  }
+
+  Future<void> _pickEvent() async {
+    final picked = await showPickerSheet(
+      context,
+      title: 'Select the Event',
+      searchable: true,
+      load: (search) => DirectoryService.instance.events(search: search),
+      emptyMessage: 'No upcoming events are open for sign-up yet.',
+    );
+    if (picked != null) setState(() => _event = picked);
+  }
+
+  void _hint(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Submit
+  // ---------------------------------------------------------------------------
 
   void _goToStep2() {
-    if (_step1FormKey.currentState!.validate()) {
-      setState(() {
-        _currentStep = 1;
-      });
+    if (_step1FormKey.currentState!.validate()) setState(() => _currentStep = 1);
+  }
+
+  void _goToStep1() => setState(() => _currentStep = 0);
+
+  Map<String, dynamic> _buildBody() {
+    final phone = _phoneController.text.trim();
+    return {
+      'fullName': _nameController.text.trim(),
+      'email': _emailController.text.trim(),
+      if (phone.isNotEmpty) 'phone': phone,
+      'password': _passwordController.text,
+      'organizationType': _selectedOrgType.name,
+      'role': _selectedRole.apiKey,
+      ...switch (_selectedRole) {
+        UserRole.estateAdmin => {
+            'estateName': _estateNameController.text.trim(),
+            'address': _estateAddressController.text.trim(),
+            'city': _estateCityController.text.trim(),
+            'totalHouses': int.parse(_estateHousesController.text.trim()),
+          },
+        UserRole.resident => {'estateId': _estate!.id, 'streetId': _street!.id, 'houseId': _house!.id},
+        UserRole.estateSecurity => {'estateId': _estate!.id},
+        UserRole.schoolAdmin => {
+            'schoolName': _schoolNameController.text.trim(),
+            'schoolType': _schoolType,
+            'location': _schoolLocationController.text.trim(),
+          },
+        UserRole.teacher => {'schoolId': _school!.id, 'classId': _schoolClass!.id},
+        UserRole.parent || UserRole.schoolSecurity => {'schoolId': _school!.id},
+        UserRole.eventOrganizer => {
+            'organizerName': _organizerNameController.text.trim(),
+            'description': _organizerDescriptionController.text.trim(),
+          },
+        UserRole.eventSecurity => {'eventId': _event!.id},
+        UserRole.superAdmin => const <String, dynamic>{},
+      },
+    };
+  }
+
+  Future<void> _handleRegistration() async {
+    if (!_step2FormKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
+    try {
+      await AccountService.instance.register(_buildBody());
+      if (!mounted) return;
+      showSuccessSnack(
+        context,
+        _isJoining ? 'Registration added to your account.' : 'Account created! Welcome to PassPoint.',
+      );
+      continueAfterSignIn(context);
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _goToStep1() {
-    setState(() {
-      _currentStep = 0;
-    });
-  }
-
-  void _handleRegistration() {
-    if (_step2FormKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-      });
-
-      Future.delayed(const Duration(milliseconds: 600), () {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-
-          // Register new organization in SuperAdminService with pending activation
-          if (_selectedRole == UserRole.estateAdmin) {
-            SuperAdminService.instance.registerNewOrganization(
-              name: _estateNameController.text.trim(),
-              type: 'Estate',
-              location: '${_estateAddressController.text.trim()}, ${_estateCityController.text.trim()}',
-              adminName: _nameController.text.trim(),
-              adminEmail: _emailController.text.trim(),
-              adminPhone: _phoneController.text.trim(),
-            );
-          } else if (_selectedRole == UserRole.schoolAdmin) {
-            SuperAdminService.instance.registerNewOrganization(
-              name: _schoolNameController.text.trim(),
-              type: 'School',
-              location: _schoolAddressController.text.trim(),
-              adminName: _nameController.text.trim(),
-              adminEmail: _emailController.text.trim(),
-              adminPhone: _phoneController.text.trim(),
-            );
-          } else if (_selectedRole == UserRole.eventOrganizer) {
-            SuperAdminService.instance.registerNewOrganization(
-              name: _organizerNameController.text.trim(),
-              type: 'Event',
-              location: _organizerDetailsController.text.trim(),
-              adminName: _nameController.text.trim(),
-              adminEmail: _emailController.text.trim(),
-              adminPhone: _phoneController.text.trim(),
-            );
-          }
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Account created! Welcome to Passpoint (${_selectedRole.title})',
-              ),
-              backgroundColor: AppColors.success,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-
-          // Route directly to the selected role's dashboard!
-          final dashboard = getDashboardForRole(_selectedRole);
-
-          Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (_) => dashboard),
-            (route) => false,
-          );
-        }
-      });
-    }
-  }
+  // ---------------------------------------------------------------------------
+  // Step 1
+  // ---------------------------------------------------------------------------
 
   Widget _buildStep1() {
     return Form(
@@ -289,175 +284,118 @@ class _RegisterScreenState extends State<RegisterScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Create your account',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-              letterSpacing: -0.3,
-            ),
+          Text(
+            _isJoining ? 'Join another organisation' : 'Create your account',
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textPrimary, letterSpacing: -0.3),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Select your organization type to get started',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          Text(
+            _isJoining
+                ? 'Enter your current password to add this registration to your account'
+                : 'Select your organization type to get started',
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 18),
 
-          // Organization Type Dropdown
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Organization Type',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+          const Text('Organization Type', style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<OrganizationType>(
+            key: ValueKey(_selectedOrgType),
+            initialValue: _selectedOrgType,
+            isExpanded: true,
+            dropdownColor: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.textSecondary, size: 28),
+            decoration: InputDecoration(prefixIcon: Icon(_selectedOrgType.icon, color: AppColors.textSecondary, size: 20)),
+            items: OrganizationType.values.map((orgType) {
+              return DropdownMenuItem<OrganizationType>(
+                value: orgType,
+                child: Row(
+                  children: [
+                    Icon(orgType.icon, size: 18, color: AppColors.textSecondary),
+                    const SizedBox(width: 10),
+                    Text(orgType.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<OrganizationType>(
-                key: ValueKey(_selectedOrgType),
-                initialValue: _selectedOrgType,
-                isExpanded: true,
-                dropdownColor: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                icon: const Icon(
-                  Icons.arrow_drop_down_rounded,
-                  color: AppColors.textSecondary,
-                  size: 28,
-                ),
-                decoration: InputDecoration(
-                  prefixIcon: Icon(
-                    _selectedOrgType.icon,
-                    color: AppColors.textSecondary,
-                    size: 20,
-                  ),
-                ),
-                items: OrganizationType.values.map((orgType) {
-                  return DropdownMenuItem<OrganizationType>(
-                    value: orgType,
-                    child: Row(
-                      children: [
-                        Icon(
-                          orgType.icon,
-                          size: 18,
-                          color: AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          orgType.title,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-                selectedItemBuilder: (context) {
-                  return OrganizationType.values.map((orgType) {
-                    return Align(
+              );
+            }).toList(),
+            selectedItemBuilder: (context) => OrganizationType.values
+                .map((orgType) => Align(
                       alignment: Alignment.centerLeft,
-                      child: Text(
-                        orgType.title,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    );
-                  }).toList();
-                },
-                onChanged: (val) {
-                  if (val != null) {
-                    _selectOrganizationType(val);
-                  }
-                },
-              ),
-            ],
+                      child: Text(orgType.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                    ))
+                .toList(),
+            onChanged: (val) {
+              if (val != null) _selectOrganizationType(val);
+            },
           ),
-
           const SizedBox(height: 22),
 
-          // Full Name
           AppTextField(
             labelText: 'Full Name',
             hintText: 'e.g. John Doe',
             controller: _nameController,
             prefixIcon: Icons.person_outline_rounded,
-            validator: (v) =>
-                v!.trim().isEmpty ? 'Please enter your full name' : null,
+            validator: (v) => (v ?? '').trim().length < 2 ? 'Please enter your full name' : null,
           ),
           const SizedBox(height: 14),
-
-          // Email Address
           AppTextField(
             labelText: 'Email Address',
             hintText: 'e.g. name@domain.com',
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
             prefixIcon: Icons.alternate_email_rounded,
+            readOnly: _isJoining,
             validator: (v) {
-              if (v!.trim().isEmpty) return 'Please enter your email address';
-              final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-              if (!emailRegex.hasMatch(v.trim())) {
-                return 'Please enter a valid email';
-              }
+              final email = (v ?? '').trim();
+              if (email.isEmpty) return 'Please enter your email address';
+              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) return 'Please enter a valid email';
               return null;
             },
           ),
           const SizedBox(height: 14),
-
-          // Phone Number
           AppTextField(
-            labelText: 'Phone Number',
+            labelText: 'Phone Number (optional)',
             hintText: 'e.g. +234 803 123 4567',
             controller: _phoneController,
             keyboardType: TextInputType.phone,
             prefixIcon: Icons.phone_android_rounded,
-            validator: (v) =>
-                v!.trim().isEmpty ? 'Please enter your phone number' : null,
+            validator: (v) {
+              final phone = (v ?? '').replaceAll(RegExp(r'[\s\-().]'), '');
+              if (phone.isEmpty) return null;
+              return RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone) ? null : 'Please enter a valid phone number';
+            },
           ),
           const SizedBox(height: 14),
-
-          // Password
           AppTextField(
-            labelText: 'Password',
-            hintText: 'At least 6 characters',
+            labelText: _isJoining ? 'Your Current Password' : 'Password',
+            hintText: _isJoining ? 'The password you sign in with' : 'At least 8 characters',
             controller: _passwordController,
             isPassword: true,
             prefixIcon: Icons.lock_outline_rounded,
-            validator: (v) =>
-                v!.length < 6 ? 'Password must be at least 6 characters' : null,
+            validator: _isJoining ? (v) => (v ?? '').isEmpty ? 'Enter your password' : null : validateNewPassword,
           ),
-          const SizedBox(height: 14),
-
-          // Confirm Password
-          AppTextField(
-            labelText: 'Confirm Password',
-            hintText: 'Re-enter your password',
-            controller: _confirmPasswordController,
-            isPassword: true,
-            textInputAction: TextInputAction.done,
-            prefixIcon: Icons.lock_clock_outlined,
-            validator: (v) {
-              if (v != _passwordController.text) {
-                return 'Passwords do not match';
-              }
-              return null;
-            },
-          ),
+          if (!_isJoining) ...[
+            const SizedBox(height: 14),
+            AppTextField(
+              labelText: 'Confirm Password',
+              hintText: 'Re-enter your password',
+              controller: _confirmPasswordController,
+              isPassword: true,
+              textInputAction: TextInputAction.done,
+              prefixIcon: Icons.lock_clock_outlined,
+              validator: (v) => v != _passwordController.text ? 'Passwords do not match' : null,
+            ),
+          ],
           const SizedBox(height: 20),
         ],
       ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Step 2
+  // ---------------------------------------------------------------------------
 
   Widget _buildStep2() {
     return Form(
@@ -467,106 +405,51 @@ class _RegisterScreenState extends State<RegisterScreen> {
         children: [
           const Text(
             'Select your role',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-              letterSpacing: -0.3,
-            ),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textPrimary, letterSpacing: -0.3),
           ),
           const SizedBox(height: 4),
           Text(
             'How will you be using Passpoint in your ${_selectedOrgType.title}?',
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-            ),
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 18),
-
-          // Role Selection Dropdown
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Select Role in ${_selectedOrgType.title}',
-                style: const TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<UserRole>(
-                key: ValueKey('$_selectedOrgType-$_selectedRole'),
-                initialValue: _selectedRole,
-                isExpanded: true,
-                dropdownColor: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                icon: const Icon(
-                  Icons.arrow_drop_down_rounded,
-                  color: AppColors.textSecondary,
-                  size: 28,
-                ),
-                decoration: InputDecoration(
-                  prefixIcon: Icon(
-                    _selectedRole.icon,
-                    color: AppColors.textSecondary,
-                    size: 20,
-                  ),
-                ),
-                items: _selectedOrgType.availableRoles.map((role) {
-                  return DropdownMenuItem<UserRole>(
-                    value: role,
-                    child: Row(
-                      children: [
-                        Icon(
-                          role.icon,
-                          size: 18,
-                          color: AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            role.title,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-                selectedItemBuilder: (context) {
-                  return _selectedOrgType.availableRoles.map((role) {
-                    return Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        role.title,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    );
-                  }).toList();
-                },
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() {
-                      _selectedRole = val;
-                    });
-                  }
-                },
-              ),
-            ],
+          Text(
+            'Select Role in ${_selectedOrgType.title}',
+            style: const TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w600),
           ),
-
-          // Dynamic Role-Specific Fields
+          const SizedBox(height: 6),
+          DropdownButtonFormField<UserRole>(
+            key: ValueKey('$_selectedOrgType-$_selectedRole'),
+            initialValue: _selectedRole,
+            isExpanded: true,
+            dropdownColor: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.textSecondary, size: 28),
+            decoration: InputDecoration(prefixIcon: Icon(_selectedRole.icon, color: AppColors.textSecondary, size: 20)),
+            items: _selectedOrgType.availableRoles.map((role) {
+              return DropdownMenuItem<UserRole>(
+                value: role,
+                child: Row(
+                  children: [
+                    Icon(role.icon, size: 18, color: AppColors.textSecondary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(role.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+            selectedItemBuilder: (context) => _selectedOrgType.availableRoles
+                .map((role) => Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(role.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+                    ))
+                .toList(),
+            onChanged: (val) {
+              if (val != null) setState(() => _selectedRole = val);
+            },
+          ),
           _buildRoleSpecificFields(),
           const SizedBox(height: 20),
         ],
@@ -574,36 +457,56 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  /// A read-only field that opens a list from the backend when tapped.
+  Widget _pickerField({
+    required String label,
+    required String hint,
+    required PickItem? value,
+    required VoidCallback onTap,
+    required String requiredMessage,
+    IconData? icon,
+  }) {
+    return AppTextField(
+      key: ValueKey('$label-${value?.id}'),
+      labelText: label,
+      hintText: hint,
+      controller: TextEditingController(text: value?.label ?? ''),
+      readOnly: true,
+      prefixIcon: icon,
+      suffixIcon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.textSecondary),
+      onTap: onTap,
+      validator: (_) => value == null ? requiredMessage : null,
+    );
+  }
+
   Widget _buildRoleSpecificFields() {
+    const divider = Divider(color: AppColors.border, height: 28);
     switch (_selectedRole) {
       case UserRole.estateAdmin:
         return Column(
           key: const ValueKey('estateAdminFields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
+            divider,
             AppTextField(
               labelText: 'Estate Name',
               hintText: 'e.g. Greenwood Heights',
               controller: _estateNameController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Estate Name is required' : null,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'Estate Name is required' : null,
             ),
             const SizedBox(height: 14),
             AppTextField(
               labelText: 'Estate Physical Address',
               hintText: 'Plot/Street name',
               controller: _estateAddressController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Address is required' : null,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'Address is required' : null,
             ),
             const SizedBox(height: 14),
             AppTextField(
               labelText: 'City / State',
               hintText: 'e.g. Ikeja, Lagos',
               controller: _estateCityController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'City/State is required' : null,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'City/State is required' : null,
             ),
             const SizedBox(height: 14),
             AppTextField(
@@ -612,8 +515,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               controller: _estateHousesController,
               keyboardType: TextInputType.number,
               validator: (v) {
-                if (v!.trim().isEmpty) return 'House count is required';
-                if (int.tryParse(v) == null) return 'Must be a valid number';
+                final count = int.tryParse((v ?? '').trim());
+                if (count == null) return 'Enter the number of houses';
+                if (count < 1) return 'Must be at least 1';
                 return null;
               },
             ),
@@ -625,24 +529,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           key: const ValueKey('residentFields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
-            AppTextField(
-              labelText: 'Select Estate',
-              hintText: 'Tap to choose your estate',
-              controller: _residentEstateController,
-              readOnly: true,
-              prefixIcon: Icons.location_on_rounded,
-              suffixIcon: const Icon(
-                Icons.arrow_drop_down_rounded,
-                color: AppColors.textSecondary,
-              ),
-              onTap: () => _showSelectorDialog(
-                title: 'Select Residence Estate',
-                options: _mockEstates,
-                controller: _residentEstateController,
-              ),
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Estate selection is required' : null,
+            divider,
+            _pickerField(
+              label: 'Select Estate',
+              hint: 'Tap to choose your estate',
+              value: _estate,
+              onTap: _pickEstate,
+              icon: Icons.location_on_rounded,
+              requiredMessage: 'Estate selection is required',
             ),
             const SizedBox(height: 14),
             // Streets and houses are uploaded by the estate admin; residents only select
@@ -650,43 +544,44 @@ class _RegisterScreenState extends State<RegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: AppTextField(
-                    labelText: 'Street',
-                    hintText: 'Select street',
-                    controller: _residentBlockController,
-                    readOnly: true,
-                    suffixIcon: const Icon(
-                      Icons.arrow_drop_down_rounded,
-                      color: AppColors.textSecondary,
-                    ),
-                    onTap: () => _showSelectorDialog(
-                      title: 'Select Your Street',
-                      options: EstateService.instance.streets,
-                      controller: _residentBlockController,
-                      onSelected: _residentHouseController.clear,
-                    ),
-                    validator: (v) =>
-                        v!.trim().isEmpty ? 'Street is required' : null,
+                  child: _pickerField(
+                    label: 'Street',
+                    hint: 'Select street',
+                    value: _street,
+                    onTap: _pickStreet,
+                    requiredMessage: 'Street is required',
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: AppTextField(
-                    labelText: 'House / Unit',
-                    hintText: 'Select house',
-                    controller: _residentHouseController,
-                    readOnly: true,
-                    suffixIcon: const Icon(
-                      Icons.arrow_drop_down_rounded,
-                      color: AppColors.textSecondary,
-                    ),
-                    onTap: _showHouseSelector,
-                    validator: (v) =>
-                        v!.trim().isEmpty ? 'House is required' : null,
+                  child: _pickerField(
+                    label: 'House / Unit',
+                    hint: 'Select house',
+                    value: _house,
+                    onTap: _pickHouse,
+                    requiredMessage: 'House is required',
                   ),
                 ),
               ],
             ),
+          ],
+        );
+
+      case UserRole.estateSecurity:
+        return Column(
+          key: const ValueKey('estateSecurityFields'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            divider,
+            _pickerField(
+              label: 'Select Estate',
+              hint: 'The estate you guard',
+              value: _estate,
+              onTap: _pickEstate,
+              icon: Icons.location_city_rounded,
+              requiredMessage: 'Estate selection is required',
+            ),
+            _securityNote(),
           ],
         );
 
@@ -695,29 +590,35 @@ class _RegisterScreenState extends State<RegisterScreen> {
           key: const ValueKey('schoolAdminFields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
+            divider,
             AppTextField(
               labelText: 'School Name',
               hintText: 'e.g. Brookside International School',
               controller: _schoolNameController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'School Name is required' : null,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'School Name is required' : null,
             ),
             const SizedBox(height: 14),
-            AppTextField(
-              labelText: 'School Type / Classification',
-              hintText: 'e.g. Primary & Secondary',
-              controller: _schoolTypeController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'School Type is required' : null,
+            DropdownButtonFormField<String>(
+              initialValue: _schoolType,
+              isExpanded: true,
+              dropdownColor: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              decoration: const InputDecoration(labelText: 'School Type', prefixIcon: Icon(Icons.category_rounded, size: 20)),
+              items: _schoolTypes.entries
+                  .map((entry) => DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value, style: const TextStyle(color: AppColors.textPrimary)),
+                      ))
+                  .toList(),
+              onChanged: (value) => setState(() => _schoolType = value),
+              validator: (value) => value == null ? 'Select the school type' : null,
             ),
             const SizedBox(height: 14),
             AppTextField(
               labelText: 'School Location / Address',
-              hintText: 'Location details',
-              controller: _schoolAddressController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'School Address is required' : null,
+              hintText: 'e.g. 12 Allen Avenue, Ikeja',
+              controller: _schoolLocationController,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'School location is required' : null,
             ),
           ],
         );
@@ -727,70 +628,52 @@ class _RegisterScreenState extends State<RegisterScreen> {
           key: const ValueKey('teacherFields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
-            AppTextField(
-              labelText: 'Select Assigned School',
-              hintText: 'Select your school',
-              controller: _teacherSchoolController,
-              readOnly: true,
-              prefixIcon: Icons.school_rounded,
-              suffixIcon: const Icon(
-                Icons.arrow_drop_down_rounded,
-                color: AppColors.textSecondary,
-              ),
-              onTap: () => _showSelectorDialog(
-                title: 'Select School Placement',
-                options: _mockSchools,
-                controller: _teacherSchoolController,
-              ),
-              validator: (v) => v!.trim().isEmpty ? 'School is required' : null,
+            divider,
+            _pickerField(
+              label: 'Select School',
+              hint: 'Select your school',
+              value: _school,
+              onTap: _pickSchool,
+              icon: Icons.school_rounded,
+              requiredMessage: 'School is required',
             ),
             const SizedBox(height: 14),
-            AppTextField(
-              labelText: 'Assigned Class / Grade',
-              hintText: 'e.g. Primary 3',
-              controller: _teacherClassController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Assigned Class is required' : null,
+            _pickerField(
+              label: 'Your Class',
+              hint: 'Select your class',
+              value: _schoolClass,
+              onTap: _pickClass,
+              icon: Icons.class_rounded,
+              requiredMessage: 'Class is required',
             ),
           ],
         );
 
-      case UserRole.estateSecurity:
+      case UserRole.parent:
       case UserRole.schoolSecurity:
-      case UserRole.eventSecurity:
-        final orgLabel = _selectedOrgType == OrganizationType.estate
-            ? 'Estate Name'
-            : _selectedOrgType == OrganizationType.school
-            ? 'School Name'
-            : 'Event / Venue Name';
-        final orgHint = _selectedOrgType == OrganizationType.estate
-            ? 'e.g. Greenwood Heights Estate'
-            : _selectedOrgType == OrganizationType.school
-            ? 'e.g. Brookside International School'
-            : 'e.g. Annual Tech Summit';
         return Column(
-          key: const ValueKey('securityFields'),
+          key: ValueKey('${_selectedRole.name}Fields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
-            AppTextField(
-              labelText: orgLabel,
-              hintText: orgHint,
-              controller: _securityOrgNameController,
-              prefixIcon: _selectedOrgType.icon,
-              validator: (v) =>
-                  v!.trim().isEmpty ? '$orgLabel is required' : null,
+            divider,
+            _pickerField(
+              label: 'Select School',
+              hint: _selectedRole == UserRole.parent ? "Your child's school" : 'The school you guard',
+              value: _school,
+              onTap: _pickSchool,
+              icon: Icons.school_rounded,
+              requiredMessage: 'School is required',
             ),
-            const SizedBox(height: 14),
-            AppTextField(
-              labelText: 'Security Officer Guard ID',
-              hintText: 'e.g. SG-908-XYZ',
-              controller: _securityGuardIdController,
-              prefixIcon: Icons.badge_rounded,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Guard ID is required' : null,
-            ),
+            if (_selectedRole == UserRole.parent)
+              const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: Text(
+                  'Once the school approves you, you can add your children from your dashboard.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              )
+            else
+              _securityNote(),
           ],
         );
 
@@ -799,28 +682,54 @@ class _RegisterScreenState extends State<RegisterScreen> {
           key: const ValueKey('eventOrganizerFields'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Divider(color: AppColors.border, height: 28),
+            divider,
             AppTextField(
               labelText: 'Organizer Name / Company',
               hintText: 'e.g. Royal Events Ltd',
               controller: _organizerNameController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Organizer details are required' : null,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'Organizer name is required' : null,
             ),
             const SizedBox(height: 14),
             AppTextField(
-              labelText: 'Organizer Description / Contact Details',
-              hintText: 'Website, support phone number, etc.',
-              controller: _organizerDetailsController,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Contact details are required' : null,
+              labelText: 'Description',
+              hintText: 'What events you run, website, support phone...',
+              controller: _organizerDescriptionController,
+              validator: (v) => (v ?? '').trim().length < 2 ? 'A short description is required' : null,
             ),
           ],
         );
 
-      default:
+      case UserRole.eventSecurity:
+        return Column(
+          key: const ValueKey('eventSecurityFields'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            divider,
+            _pickerField(
+              label: 'Select Event',
+              hint: 'The event you are working',
+              value: _event,
+              onTap: _pickEvent,
+              icon: Icons.event_rounded,
+              requiredMessage: 'Event selection is required',
+            ),
+            _securityNote(),
+          ],
+        );
+
+      case UserRole.superAdmin:
         return const SizedBox.shrink();
     }
+  }
+
+  Widget _securityNote() {
+    return const Padding(
+      padding: EdgeInsets.only(top: 10),
+      child: Text(
+        'Your full name from step 1 is shown on every gate decision you make.',
+        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+      ),
+    );
   }
 
   @override
@@ -829,13 +738,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () {
-            if (_currentStep == 1) {
-              _goToStep1();
-            } else {
-              Navigator.pop(context);
-            }
-          },
+          onPressed: () => _currentStep == 1 ? _goToStep1() : Navigator.pop(context),
         ),
         title: const Text('Register'),
         actions: [
@@ -843,21 +746,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             padding: const EdgeInsets.only(right: 16.0),
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.primaryGold.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   _currentStep == 0 ? 'Step 1 of 2' : 'Step 2 of 2',
-                  style: const TextStyle(
-                    color: AppColors.primaryGold,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: AppColors.primaryGold, fontWeight: FontWeight.w700, fontSize: 12),
                 ),
               ),
             ),
@@ -868,51 +764,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
         child: PopScope(
           canPop: _currentStep == 0,
           onPopInvokedWithResult: (didPop, result) {
-            if (!didPop && _currentStep == 1) {
-              _goToStep1();
-            }
+            if (!didPop && _currentStep == 1) _goToStep1();
           },
           child: Column(
             children: [
-              // Scrollable Form content
               Expanded(
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24.0,
-                    vertical: 16.0,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 220),
                     child: _currentStep == 0
-                        ? KeyedSubtree(
-                            key: const ValueKey('step1'),
-                            child: _buildStep1(),
-                          )
-                        : KeyedSubtree(
-                            key: const ValueKey('step2'),
-                            child: _buildStep2(),
-                          ),
+                        ? KeyedSubtree(key: const ValueKey('step1'), child: _buildStep1())
+                        : KeyedSubtree(key: const ValueKey('step2'), child: _buildStep2()),
                   ),
                 ),
               ),
-
-              // Bottom sticky action button
               Container(
                 padding: const EdgeInsets.all(20.0),
                 decoration: const BoxDecoration(
                   color: AppColors.surface,
-                  border: Border(
-                    top: BorderSide(color: AppColors.border, width: 1),
-                  ),
+                  border: Border(top: BorderSide(color: AppColors.border, width: 1)),
                 ),
                 child: _currentStep == 0
                     ? AppButton(text: 'Continue', onPressed: _goToStep2)
-                    : AppButton(
-                        text: 'Complete Registration',
-                        isLoading: _isLoading,
-                        onPressed: _handleRegistration,
-                      ),
+                    : AppButton(text: 'Complete Registration', isLoading: _isLoading, onPressed: _handleRegistration),
               ),
             ],
           ),

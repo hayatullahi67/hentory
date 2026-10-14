@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../models/school_models.dart';
 import 'emergency_broadcasts_screen.dart';
-import '../../auth/login_screen.dart';
 
 class TeacherClassRosterScreen extends StatefulWidget {
   final int initialIndex;
@@ -606,11 +606,7 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
             isSecondary: true,
             icon: Icons.logout_rounded,
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
           const SizedBox(height: 24),
@@ -638,11 +634,7 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
+              signOut(context);
             },
           ),
         ],
