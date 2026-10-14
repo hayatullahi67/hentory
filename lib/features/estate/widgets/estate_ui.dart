@@ -248,33 +248,38 @@ class PagedListState<T> extends State<PagedList<T>> {
     if (oldWidget.reloadKey != widget.reloadKey) reload();
   }
 
+  /// Each reload starts a new generation; answers to older requests are ignored.
+  int _generation = 0;
+
   /// Starts again from the first page.
   Future<void> reload() async {
+    _generation++;
     setState(() {
       _items.clear();
       _page = 0;
       _hasMore = true;
       _error = null;
+      _loading = false;
     });
     await _loadMore();
   }
 
   Future<void> _loadMore() async {
     if (_loading || !_hasMore) return;
+    final generation = _generation;
     setState(() => _loading = true);
-    final requested = widget.reloadKey;
     try {
       final result = await widget.load(_page + 1);
-      if (!mounted || requested != widget.reloadKey) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _items.addAll(result.items);
         _page = result.page;
         _hasMore = result.hasMore && result.items.isNotEmpty;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && generation == _generation) setState(() => _error = error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _generation) setState(() => _loading = false);
     }
   }
 

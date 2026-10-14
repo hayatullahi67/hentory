@@ -1,8 +1,4 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:passpoint/core/constants/enums.dart';
-import 'package:passpoint/core/theme/app_theme.dart';
-import 'package:passpoint/core/widgets/widgets.dart';
 import 'package:passpoint/features/school/models/school_models.dart';
 
 void main() {

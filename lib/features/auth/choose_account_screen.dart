@@ -19,6 +19,20 @@ class _ChooseAccountScreenState extends State<ChooseAccountScreen> {
   int? _opening;
   bool _refreshing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // One account that can be opened and nothing else to choose (for example
+    // just after confirming the email): open it straight away.
+    final accounts = AccountService.instance;
+    final only = accounts.memberships.length == 1 ? accounts.memberships.first : null;
+    if (only != null && only.canEnter && !(accounts.user?.isSuperAdmin ?? false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _open(only);
+      });
+    }
+  }
+
   Future<void> _open(Membership membership) async {
     setState(() => _opening = membership.id);
     try {

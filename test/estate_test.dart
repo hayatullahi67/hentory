@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passpoint/core/services/account_service.dart';
@@ -223,6 +225,29 @@ void main() {
       expect(find.text('Issue Code'), findsOneWidget);
       expect(find.text('Create User'), findsOneWidget);
       expect(find.text('Streets & Houses'), findsWidgets);
+    });
+
+    testWidgets('changing a filter while a page is loading still shows the new results', (tester) async {
+      final slow = Completer<Paged<String>>();
+      var filter = 'old';
+      late StateSetter rebuild;
+      await tester.pumpWidget(app(Scaffold(
+        body: StatefulBuilder(builder: (context, setState) {
+          rebuild = setState;
+          return PagedList<String>(
+            reloadKey: filter,
+            load: (_) => filter == 'old' ? slow.future : Future.value(const Paged(items: ['new result'], total: 1, page: 1, pageSize: 20)),
+            itemBuilder: (_, item) => Text(item),
+            empty: const Text('nothing'),
+          );
+        }),
+      )));
+      rebuild(() => filter = 'new');
+      await tester.pumpAndSettle();
+      slow.complete(const Paged(items: ['old result'], total: 1, page: 1, pageSize: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('new result'), findsOneWidget);
+      expect(find.text('old result'), findsNothing);
     });
 
     testWidgets('a failed load shows a retry button instead of crashing', (tester) async {

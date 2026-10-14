@@ -214,6 +214,11 @@ class ApiClient {
       await saveSession(_decode(response));
       return true;
     }
+    // A busy or failing server, or too many requests, says nothing about the
+    // sign-in itself: keep the user signed in and let them try again.
+    if (response.statusCode == 429 || response.statusCode >= 500) {
+      throw ApiException.fromResponse(response.statusCode, _tryJson(response.body));
+    }
     await _endSession();
     return false;
   }

@@ -137,6 +137,23 @@ void main() {
     expect(await store.read(), isNotNull);
   });
 
+  test('keeps the user signed in when renewal fails because the server is busy', () async {
+    final backend = FakeBackend((request) async {
+      if (request.url.path == '/api/auth/refresh') return http.Response('busy', 503);
+      return errorReply(401, 'INVALID_ACCESS_TOKEN', 'expired');
+    });
+    final store = MemoryTokenStore(signedIn);
+    final api = ApiClient(httpClient: backend.client, tokenStore: store, baseUrl: 'https://api.test');
+    var ended = 0;
+    api.onSessionEnded.listen((_) => ended++);
+
+    await expectLater(api.get('/api/profile'), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 503)));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(ended, 0);
+    expect(await store.read(), isNotNull);
+  });
+
   test('turns backend errors into messages that can be shown', () async {
     final backend = FakeBackend((request) async {
       switch (request.url.path) {
