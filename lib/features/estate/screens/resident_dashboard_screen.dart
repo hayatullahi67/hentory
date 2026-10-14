@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../profile/widgets/profile_summary_card.dart';
+import '../../notifications/notification_bell_button.dart';
 import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
@@ -1044,82 +1046,7 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
           const SizedBox(height: 16),
 
           // Profile Header Card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 36,
-                  backgroundColor: AppColors.primaryGold.withValues(
-                    alpha: 0.12,
-                  ),
-                  child: const Text(
-                    'OO',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primaryGold,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Ola Oladimeji',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'ola@passpoint.com • +234 803 111 2222',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: AppColors.success.withValues(alpha: 0.2),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_rounded,
-                        color: AppColors.success,
-                        size: 14,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Verified Resident',
-                        style: TextStyle(
-                          color: AppColors.success,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const ProfileSummaryCard(),
           const SizedBox(height: 20),
 
           // Account Switcher Card (Facebook/Instagram Style)
@@ -1187,48 +1114,6 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Household Details
-          const Text(
-            'HOUSEHOLD ASSIGNMENT',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                _buildProfileItem(
-                  icon: Icons.domain_rounded,
-                  title: 'Estate',
-                  value: 'Emerald Court Estate',
-                ),
-                const Divider(color: AppColors.border, height: 20),
-                _buildProfileItem(
-                  icon: Icons.home_work_rounded,
-                  title: 'Unit Address',
-                  value: 'Block B, House 24',
-                ),
-                const Divider(color: AppColors.border, height: 20),
-                _buildProfileItem(
-                  icon: Icons.shield_outlined,
-                  title: 'Gatehouse Duty Line',
-                  value: '+234 800 000 1111',
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
           // Actions
           AppButton(
             text: 'Sign Out of Account',
@@ -1291,18 +1176,9 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
         title: Text(titles[_currentIndex]),
         centerTitle: true,
         actions: [
+          const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('No unread gate notifications.'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-          ),
+
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),
             onPressed: () {

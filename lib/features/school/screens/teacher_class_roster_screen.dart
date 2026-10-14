@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../profile/widgets/profile_summary_card.dart';
+import '../../notifications/notification_bell_button.dart';
 import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
@@ -460,63 +462,7 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: AppColors.primaryGold.withValues(
-                    alpha: 0.12,
-                  ),
-                  child: const Text(
-                    'MJ',
-                    style: TextStyle(
-                      color: AppColors.primaryGold,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'Mr. Michael Johnson',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Primary 3 Class Lead • Apex Academy',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'michael.j@apexacademy.edu',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const ProfileSummaryCard(),
           const SizedBox(height: 20),
 
           // Account Switcher Card
@@ -630,6 +576,7 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
         title: Text(titles[_currentIndex]),
         centerTitle: true,
         actions: [
+          const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),

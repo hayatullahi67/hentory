@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../profile/widgets/profile_summary_card.dart';
+import '../../notifications/notification_bell_button.dart';
 import '../../auth/auth_flow.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
@@ -1183,63 +1185,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           const SizedBox(height: 16),
 
           // Profile Summary
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: AppColors.primaryGold.withValues(
-                    alpha: 0.12,
-                  ),
-                  child: const Text(
-                    'OO',
-                    style: TextStyle(
-                      color: AppColors.primaryGold,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'Ola Oladimeji',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Parent / Guardian Account',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        '+234 803 111 2222',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const ProfileSummaryCard(),
           const SizedBox(height: 20),
 
           // Account Switcher Card (Facebook/Instagram Style)
@@ -1376,6 +1322,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
         title: Text(titles[_currentIndex]),
         centerTitle: true,
         actions: [
+          const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),

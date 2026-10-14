@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../notifications/notification_bell_button.dart';
 import '../../auth/auth_flow.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
@@ -713,6 +714,7 @@ class _EstateSecurityDashboardScreenState
         title: const Text('Estate Security Terminal'),
         centerTitle: true,
         actions: [
+          const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.error),

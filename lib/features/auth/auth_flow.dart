@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../core/api/api.dart';
 import '../../core/constants/enums.dart';
 import '../../core/services/account_service.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/services/push_service.dart';
 import '../../core/theme/app_colors.dart';
 import 'auth_routes.dart';
 import 'choose_account_screen.dart';
@@ -36,6 +38,12 @@ Widget nextScreenAfterSignIn() {
 
 /// Replaces everything on screen with the next step for the signed-in user.
 void continueAfterSignIn(BuildContext context) {
+  final user = AccountService.instance.user;
+  // Pushes and the unread badge, once the account can actually be used.
+  if (user != null && !user.mustChangePassword) {
+    PushService.instance.registerDevice();
+    NotificationService.instance.refreshUnreadCount();
+  }
   Navigator.of(context).pushAndRemoveUntil(
     MaterialPageRoute(builder: (_) => nextScreenAfterSignIn()),
     (_) => false,

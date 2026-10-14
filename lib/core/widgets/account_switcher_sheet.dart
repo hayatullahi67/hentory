@@ -6,6 +6,8 @@ import '../theme/app_colors.dart';
 import '../../features/auth/auth_flow.dart';
 import '../../features/auth/auth_routes.dart';
 import '../../features/auth/choose_account_screen.dart';
+import '../../features/notifications/notifications_screen.dart';
+import '../../features/profile/profile_screen.dart';
 
 /// The account menu: who is signed in, their accounts to switch between,
 /// joining another organisation, and signing out.
@@ -41,6 +43,23 @@ class _AccountSwitcherSheetState extends State<AccountSwitcherSheet> {
     } finally {
       if (mounted) setState(() => _switching = null);
     }
+  }
+
+  Widget _shortcut(BuildContext context, IconData icon, String label, Widget screen) {
+    return OutlinedButton.icon(
+      onPressed: () {
+        final navigator = Navigator.of(context);
+        navigator.pop();
+        navigator.push(MaterialPageRoute(builder: (_) => screen));
+      },
+      icon: Icon(icon, color: AppColors.brandRed, size: 18),
+      label: Text(label, style: const TextStyle(color: AppColors.textPrimary, fontSize: 13)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: AppColors.border),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
   }
 
   @override
@@ -96,6 +115,18 @@ class _AccountSwitcherSheetState extends State<AccountSwitcherSheet> {
                       ),
                     ],
                   ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _shortcut(context, Icons.person_rounded, 'My Profile', const ProfileScreen()),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _shortcut(context, Icons.notifications_rounded, 'Notifications', const NotificationsScreen()),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 20),
                 const Text(
                   'Your accounts',

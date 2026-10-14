@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 import 'core/api/api.dart';
+import 'core/services/push_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_routes.dart';
 import 'features/auth/choose_password_screen.dart';
+import 'features/notifications/notifications_screen.dart';
 
 /// Lets code outside the widget tree (the API client) move between screens.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Push notifications: tapping one opens the notification list.
+  PushService.instance.onOpened = () {
+    appNavigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+  };
+  await PushService.instance.init();
 
   // When the sign-in has ended (signed out elsewhere, password changed,
   // account suspended), go back to the login screen.

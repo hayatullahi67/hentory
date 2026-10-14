@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../api/api.dart';
 import '../constants/enums.dart';
 import '../models/account_models.dart';
+import 'notification_service.dart';
+import 'push_service.dart';
 
 /// The signed-in user and their accounts (memberships), kept in step with
 /// the backend. Every sign-in, sign-up, account switch and sign-out goes
@@ -97,6 +99,7 @@ class AccountService extends ChangeNotifier {
 
   /// Signs out of this phone.
   Future<void> logout() async {
+    await PushService.instance.unregisterDevice();
     final refreshToken = await _api.refreshToken;
     if (refreshToken != null) {
       try {
@@ -110,6 +113,7 @@ class AccountService extends ChangeNotifier {
 
   /// Signs out of every phone and computer this account is signed in on.
   Future<void> logoutEverywhere() async {
+    await PushService.instance.unregisterDevice();
     try {
       await _api.post('/api/auth/logout-all');
     } on ApiException {
@@ -127,6 +131,7 @@ class AccountService extends ChangeNotifier {
     _user = null;
     _memberships = const [];
     _active = null;
+    NotificationService.instance.reset();
     notifyListeners();
   }
 
@@ -162,13 +167,56 @@ class AccountService extends ChangeNotifier {
     return reply['message'] as String? ?? 'Your password has been reset.';
   }
 
-  /// Changes the password of the signed-in user.
+  /// Changes the password of the signed-in user. Other phones and computers
+  /// are signed out; this one stays signed in.
   Future<void> changePassword({required String currentPassword, required String newPassword}) async {
     await _api.post(
       '/api/profile/change-password',
       body: {'currentPassword': currentPassword, 'newPassword': newPassword},
     );
     await refreshProfile();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Profile
+  // ---------------------------------------------------------------------------
+
+  /// Saves profile changes. Which fields are accepted depends on the account
+  /// being used (an estate admin can rename the estate, a resident can ask to
+  /// move house...). Returns the backend's message, which says when a change
+  /// is waiting for an admin.
+  Future<String> updateProfile(Map<String, dynamic> changes) async {
+    final reply = await _api.patch('/api/profile', body: changes);
+    _apply(reply);
+    return reply['message'] as String? ?? 'Your profile has been updated.';
+  }
+
+  /// Step one of changing the sign-in email: sends a code to the new address.
+  Future<String> requestEmailChange({required String newEmail, required String currentPassword}) async {
+    final reply = await _api.post(
+      '/api/profile/change-email',
+      body: {'newEmail': newEmail.trim(), 'currentPassword': currentPassword},
+    );
+    return reply['message'] as String? ?? 'We sent a code to your new email address.';
+  }
+
+  /// Step two: the code from the new address makes the change.
+  Future<String> confirmEmailChange(String code) async {
+    final reply = await _api.post('/api/profile/change-email/confirm', body: {'code': code.trim()});
+    _apply(reply);
+    return reply['message'] as String? ?? 'Your email address has been changed.';
+  }
+
+  /// Uploads a new profile picture (JPG, PNG or WebP, up to 4 MB).
+  Future<void> uploadPhoto(Uint8List bytes, String fileName) async {
+    final reply = await _api.uploadPhoto('/api/profile/photo', bytes: bytes, fileName: fileName);
+    _apply(reply);
+  }
+
+  /// Removes the profile picture.
+  Future<void> removePhoto() async {
+    final reply = await _api.delete('/api/profile/photo');
+    _apply(reply);
   }
 
   /// Loads a backend reply without a network call. Only for the automated tests.

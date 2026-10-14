@@ -60,7 +60,6 @@ void main() {
 
     // Verify Profile content
     expect(find.text('My Profile'), findsOneWidget);
-    expect(find.text('Verified Resident'), findsOneWidget);
     expect(find.text('Sign Out of Account'), findsOneWidget);
     expect(find.text('Multiple Accounts'), findsOneWidget);
   });

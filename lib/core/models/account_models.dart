@@ -101,7 +101,30 @@ class OrganizationSummary {
   final String name;
   final String status;
 
-  const OrganizationSummary({required this.id, required this.type, required this.name, required this.status});
+  /// Estates: the physical address. Schools: the location.
+  final String? address;
+
+  /// Estates only.
+  final String? city;
+  final int? totalHouses;
+
+  /// Schools only: nursery, primary, secondary or other.
+  final String? schoolType;
+
+  /// Event organisers only.
+  final String? description;
+
+  const OrganizationSummary({
+    required this.id,
+    required this.type,
+    required this.name,
+    required this.status,
+    this.address,
+    this.city,
+    this.totalHouses,
+    this.schoolType,
+    this.description,
+  });
 
   factory OrganizationSummary.fromJson(Map<String, dynamic> json) => OrganizationSummary(
         id: json['id'] as int,
@@ -111,6 +134,11 @@ class OrganizationSummary {
         ),
         name: json['name'] as String? ?? '',
         status: json['status'] as String? ?? 'pending',
+        address: json['address'] as String?,
+        city: json['city'] as String?,
+        totalHouses: json['totalHouses'] as int?,
+        schoolType: json['schoolType'] as String?,
+        description: json['description'] as String?,
       );
 
   bool get isActive => status == 'active';
@@ -132,6 +160,15 @@ class Membership {
   /// Residents: "House 24, Palm Street". Teachers: the class. Event security: the event.
   final String? detail;
 
+  /// Residents: their street and house. Teachers: their class.
+  final int? streetId;
+  final int? houseId;
+  final int? classId;
+
+  /// A move to another house or class the member asked for, still waiting
+  /// for the admin, in words (for example "House 11, Block B"), or null.
+  final String? pendingChange;
+
   const Membership({
     required this.id,
     required this.role,
@@ -140,6 +177,10 @@ class Membership {
     required this.canEnter,
     required this.organization,
     this.detail,
+    this.streetId,
+    this.houseId,
+    this.classId,
+    this.pendingChange,
   });
 
   static Membership? fromJson(Map<String, dynamic> json) {
@@ -150,8 +191,7 @@ class Membership {
     final event = json['event'];
     String? detail;
     if (house is Map<String, dynamic>) {
-      final street = house['street'];
-      detail = 'House ${house['number']}${street is Map ? ', ${street['name']}' : ''}';
+      detail = _houseLabel(house);
     } else if (schoolClass is Map<String, dynamic>) {
       detail = schoolClass['name'] as String?;
     } else if (event is Map<String, dynamic>) {
@@ -165,7 +205,28 @@ class Membership {
       canEnter: json['canEnter'] as bool? ?? false,
       organization: OrganizationSummary.fromJson(json['organization'] as Map<String, dynamic>),
       detail: detail,
+      streetId: house is Map<String, dynamic> && house['street'] is Map ? (house['street'] as Map)['id'] as int? : null,
+      houseId: house is Map<String, dynamic> ? house['id'] as int? : null,
+      classId: schoolClass is Map<String, dynamic> ? schoolClass['id'] as int? : null,
+      pendingChange: _pendingChange(json['pendingChange']),
     );
+  }
+
+  /// "House 24, Palm Street". Numbers that already say "House" are not repeated.
+  static String _houseLabel(Map<String, dynamic> house) {
+    final number = house['number'].toString();
+    final street = house['street'];
+    final label = number.toLowerCase().startsWith('house') ? number : 'House $number';
+    return street is Map ? '$label, ${street['name']}' : label;
+  }
+
+  static String? _pendingChange(Object? change) {
+    if (change is! Map<String, dynamic>) return null;
+    final toHouse = change['house'];
+    final toClass = change['class'];
+    if (toHouse is Map<String, dynamic>) return _houseLabel(toHouse);
+    if (toClass is Map<String, dynamic>) return toClass['name'] as String?;
+    return null;
   }
 
   /// Why this account cannot be opened yet, in plain words, or null if it can.
