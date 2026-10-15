@@ -1,836 +1,552 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../notifications/notification_bell_button.dart';
-import '../../auth/auth_flow.dart';
+import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../../core/constants/enums.dart';
-import '../models/school_models.dart';
-import 'emergency_broadcasts_screen.dart';
+import '../../auth/auth_flow.dart';
+import '../../notifications/notification_bell_button.dart';
+import '../../profile/widgets/profile_tab.dart';
+import '../data/school_api.dart';
+import '../data/school_models.dart';
+import '../widgets/create_school_user_sheet.dart';
+import '../widgets/enrol_student_sheet.dart';
+import '../widgets/school_ui.dart';
+import 'school_classes_screen.dart';
+import 'school_notices_screen.dart';
+import 'student_detail_screen.dart';
 
+/// The school admin's console: today's numbers, approvals (students, staff,
+/// parents and class moves), students, staff, the gate log and settings.
 class SchoolAdminDashboardScreen extends StatefulWidget {
-  final int initialIndex;
-
-  const SchoolAdminDashboardScreen({super.key, this.initialIndex = 0});
+  const SchoolAdminDashboardScreen({super.key});
 
   @override
   State<SchoolAdminDashboardScreen> createState() => _SchoolAdminDashboardScreenState();
 }
 
-/// Only active organisations reach this dashboard: PassPoint refuses the others at sign-in.
-const bool _organizationActive = true;
-
 class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen> {
-  late int _currentIndex;
+  static const _studentFilters = {'Enrolled': 'active', 'Pending': 'pending', 'Withdrawn': 'withdrawn', 'Rejected': 'rejected'};
+  static const _staffFilters = {'Teachers': 'teacher', 'Parents': 'parent', 'Security': 'school_security'};
+  static const _logFilters = {'All': (null, null), 'Arrivals': ('arrival', 'success'), 'Releases': ('release', 'success'), 'Refused': (null, 'denied')};
 
-  // Approvals filter state
-  String _selectedApprovalRole = 'Teacher';
+  int _currentIndex = 0;
+  int _version = 0;
+  SchoolDashboard? _dashboard;
+  Object? _dashboardError;
 
-  // Classes vs Staff sub-tab
-  int _classesStaffSubTab = 0; // 0 = Classes, 1 = Staff
+  List<Student>? _pendingStudents;
+  List<PendingMember>? _pendingMembers;
+  List<ClassChangeRequest>? _classMoves;
+  Object? _approvalsError;
+  final Set<String> _deciding = {};
 
-  // Logs filter
-  String _selectedLogFilter = 'All';
+  String _studentFilter = 'Enrolled';
+  String _studentSearch = '';
+  String _staffFilter = 'Teachers';
+  String _staffSearch = '';
+  String _logFilter = 'All';
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _refresh();
   }
 
-  void _showActivationGatedDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
-            Icon(Icons.shield_outlined, color: AppColors.pending, size: 24),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Super Admin Activation Required',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() => Future.wait([_loadDashboard(), _loadApprovals()]);
+
+  Future<void> _loadDashboard() async {
+    try {
+      final dashboard = await SchoolApi.instance.dashboard();
+      if (mounted) {
+        setState(() {
+          _dashboard = dashboard;
+          _dashboardError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _dashboardError = error);
+    }
+  }
+
+  Future<void> _loadApprovals() async {
+    try {
+      final results = await Future.wait([
+        SchoolApi.instance.students(status: 'pending'),
+        SchoolApi.instance.pendingRegistrations(),
+        SchoolApi.instance.classChangeRequests(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _pendingStudents = (results[0] as Paged<Student>).items;
+          _pendingMembers = results[1] as List<PendingMember>;
+          _classMoves = results[2] as List<ClassChangeRequest>;
+          _approvalsError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _approvalsError = error);
+    }
+  }
+
+  void _changed() {
+    setState(() => _version++);
+    _refresh();
+  }
+
+  void _debounced(void Function() apply) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(apply);
+    });
+  }
+
+  Future<void> _open(Widget screen) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    _changed();
+  }
+
+  Future<void> _decide(String key, Future<void> Function() action, String done) async {
+    setState(() => _deciding.add(key));
+    try {
+      await action();
+      if (!mounted) return;
+      showSuccessSnack(context, done);
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _deciding.remove(key));
+    }
+  }
+
+  Widget _approveReject(String key, {required VoidCallback onApprove, required VoidCallback onReject}) {
+    if (_deciding.contains(key)) {
+      return const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brandRed));
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(tooltip: 'Reject', icon: const Icon(Icons.close_rounded, color: AppColors.error), onPressed: onReject),
+        IconButton(tooltip: 'Approve', icon: const Icon(Icons.check_circle_rounded, color: AppColors.success), onPressed: onApprove),
+      ],
+    );
+  }
+
+  // --- Overview ----------------------------------------------------------------
+
+  Widget _buildOverviewTab() {
+    final dashboard = _dashboard;
+    final school = AccountService.instance.activeMembership?.organization.name ?? 'Your school';
+    String n(String key) => dashboard == null ? '–' : '${dashboard.count(key)}';
+    final waiting = (_pendingStudents?.length ?? 0) + (_pendingMembers?.length ?? 0) + (_classMoves?.length ?? 0);
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        children: [
+          Text(school, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const Text('School overview for today', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          const SizedBox(height: 16),
+          if (waiting > 0) ...[
+            Material(
+              color: AppColors.pending.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                onTap: () => setState(() => _currentIndex = 1),
+                leading: const Icon(Icons.how_to_reg_rounded, color: AppColors.pending),
+                title: Text('$waiting request${waiting == 1 ? '' : 's'} waiting for you',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.pending)),
+                subtitle: const Text('Enrolments, staff, parents and class moves', style: TextStyle(fontSize: 12)),
+                trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.pending),
               ),
             ),
+            const SizedBox(height: 16),
           ],
-        ),
-        content: const Text(
-          'Your School Admin account is currently awaiting review and activation by the Super Admin.\n\nMember onboarding and credential approvals (teachers, parents, students) remain locked until Apex Academy is officially activated in the Super Admin oversight portal.',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandRed,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Understood'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPendingActivationBanner({required String entityName}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.pending.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppColors.pending.withValues(alpha: 0.4),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: AppColors.pending,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          if (dashboard == null && _dashboardError != null)
+            EmptyState.error(_dashboardError!, onRetry: _refresh)
+          else ...[
+            Row(
               children: [
-                const Text(
-                  'Account Pending Super Admin Activation',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13.5,
-                    color: AppColors.pending,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '$entityName is awaiting activation from the Super Admin. Member onboarding & credential approvals are gated until activated.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary,
-                    height: 1.3,
+                Expanded(child: StatsCard(label: 'Students', value: n('enrolledStudents'), subtext: 'Enrolled', onTap: () => setState(() => _currentIndex = 2))),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Present Today',
+                    value: n('presentToday'),
+                    valueColor: AppColors.success,
+                    subtext: dashboard == null ? null : '${dashboard.count('lateToday')} late • ${dashboard.count('absentToday')} absent',
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildApprovalRequestCard(BuildContext context, SchoolApprovalRequestModel req) {
-    final schoolService = SchoolService.instance;
-    final isActivated = _organizationActive;
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+            const SizedBox(height: 10),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        req.applicantName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Role: ${req.roleType} • Target: ${req.targetClassOrChild}',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                ),
-                StatusBadge.fromStatus(req.status),
+                Expanded(child: StatsCard(label: 'On Campus', value: n('onCampus'), subtext: 'Right now')),
+                const SizedBox(width: 10),
+                Expanded(child: StatsCard(label: 'Released', value: n('releasedToday'), subtext: 'Gone home today', onTap: () => setState(() => _currentIndex = 4))),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => schoolService.rejectRequest(req.id),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.error,
-                      side: const BorderSide(color: AppColors.error),
-                      minimumSize: const Size(0, 34),
-                    ),
-                    child: const Text('Deny', style: TextStyle(fontSize: 12)),
+                  child: StatsCard(
+                    label: 'Staff',
+                    value: dashboard == null ? '–' : '${dashboard.count('teachers') + dashboard.count('security')}',
+                    subtext: dashboard == null ? null : '${dashboard.count('teachers')} teachers • ${dashboard.count('security')} security',
+                    onTap: () => setState(() => _currentIndex = 3),
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      if (!isActivated) {
-                        _showActivationGatedDialog(context);
-                        return;
-                      }
-                      schoolService.approveRequest(req.id);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      minimumSize: const Size(0, 34),
-                    ),
-                    child: const Text('Approve', style: TextStyle(fontSize: 12)),
-                  ),
-                ),
+                Expanded(child: StatsCard(label: 'Classes', value: n('classes'), subtext: dashboard == null ? null : '${dashboard.count('parents')} parents', onTap: () => _open(const SchoolClassesScreen()))),
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  // --- TAB 0: OVERVIEW ---
-  Widget _buildOverviewTab(SchoolService service, List<SchoolApprovalRequestModel> pending) {
-    final releasedToday = 42 + service.pickupPasses.length - 1;
-
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-
-          if (!_organizationActive)
-            _buildPendingActivationBanner(entityName: 'Apex Academy'),
-
-          // Header
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border, width: 0.9),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Apex Academy Control Center',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Campus Protocols Active • Session 2026/2027',
-                              style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.bold),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandRed,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'School Admin',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // 4 Metric Counters (Overflow-proof 2x2 rows of reusable StatsCards)
+          const SizedBox(height: 22),
+          const SectionLabel('QUICK ACTIONS'),
           Row(
-            children: const [
-              Expanded(
-                child: StatsCard(
-                  label: 'Enrolled Students',
-                  value: '1,250',
-                  trendText: 'Active',
-                ),
-              ),
-              SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Present Today',
-                  value: '1,087',
-                  valueColor: AppColors.success,
-                  trendText: '87% Rate',
-                  trendColor: AppColors.success,
-                ),
-              ),
+            children: [
+              Expanded(child: _quickAction(Icons.person_add_rounded, 'Add Student', () async {
+                if (await showEnrolStudentSheet(context)) _changed();
+              })),
+              const SizedBox(width: 10),
+              Expanded(child: _quickAction(Icons.badge_rounded, 'Create User', () async {
+                if (await showCreateSchoolUserSheet(context)) _changed();
+              })),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Pending Approvals',
-                  value: '${pending.length}',
-                  valueColor: pending.isNotEmpty ? AppColors.pending : null,
-                  trendText: pending.isNotEmpty ? 'Review Req' : 'Clear',
-                  trendColor: pending.isNotEmpty ? AppColors.pending : AppColors.success,
-                  onTap: () => setState(() => _currentIndex = 1),
-                ),
-              ),
+              Expanded(child: _quickAction(Icons.class_rounded, 'Classes', () => _open(const SchoolClassesScreen()))),
               const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Released Today',
-                  value: '$releasedToday',
-                  trendText: 'Pickups',
-                  trendColor: AppColors.neutral,
-                  onTap: () => setState(() => _currentIndex = 3),
-                ),
-              ),
+              Expanded(child: _quickAction(Icons.campaign_rounded, 'Send Alert', () => _open(const SchoolNoticesScreen(canPost: true, canDeleteAny: true)))),
             ],
           ),
-          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
 
-          // Emergency Broadcast Banner
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.error.withValues(alpha: 0.2)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.emergency_share_rounded, color: AppColors.error, size: 28),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'School Broadcast & Alerts',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.error),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Trigger instant emergency notices to all parents & teachers.',
-                        style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const EmergencyBroadcastsScreen()),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.error,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    minimumSize: const Size(0, 34),
-                  ),
-                  child: const Text('Broadcast', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Recent Activity Preview (Matching Image 3 Mockup)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _quickAction(IconData icon, String label, VoidCallback onTap) {
+    return Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+          child: Column(
             children: [
-              const Text(
-                'LIVE GATE ACTIVITY',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary, letterSpacing: 0.8),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _currentIndex = 3),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'View All',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.brandRed,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
+              Icon(icon, color: AppColors.brandRed, size: 26),
+              const SizedBox(height: 8),
+              Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5), textAlign: TextAlign.center),
             ],
           ),
-          const SizedBox(height: 12),
-
-          ...service.gateLogs.take(3).map((log) {
-            final isArrival = log['type'] == 'arrival';
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border, width: 0.9),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(
-                      color: isArrival ? AppColors.success : AppColors.brandRed,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          log['log'] ?? '',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Status: ${log['status'] ?? 'Verified'}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    log['time'] ?? '',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
 
-  // --- TAB 1: APPROVALS ---
-  Widget _buildApprovalsTab(SchoolService service) {
-    final pending = service.approvalRequests.where((r) => r.status == AccountStatus.pending).toList();
-    final filtered = pending.where((r) => r.roleType == _selectedApprovalRole).toList();
+  // --- Approvals ---------------------------------------------------------------
 
-    final teacherCount = pending.where((r) => r.roleType == 'Teacher').length;
-    final parentCount = pending.where((r) => r.roleType == 'Parent').length;
-    final studentCount = pending.where((r) => r.roleType == 'Student').length;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildApprovalsTab() {
+    final students = _pendingStudents;
+    final members = _pendingMembers;
+    final moves = _classMoves;
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _loadApprovals,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
-          const SizedBox(height: 16),
-          const Text(
-            'Enrollment & Staff Approvals',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Verify credentials and link teacher and parent profiles to classrooms.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 16),
-
-          if (!_organizationActive)
-            _buildPendingActivationBanner(entityName: 'Apex Academy'),
-
-          // Role Filter Chips
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildFilterChip('Teacher', teacherCount),
-              _buildFilterChip('Parent', parentCount),
-              _buildFilterChip('Student', studentCount),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.check_circle_outline_rounded, size: 44, color: AppColors.success.withValues(alpha: 0.6)),
-                        const SizedBox(height: 10),
-                        Text('No pending $_selectedApprovalRole requests.', style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) => _buildApprovalRequestCard(context, filtered[index]),
+          if (students == null && _approvalsError != null)
+            EmptyState.error(_approvalsError!, onRetry: _loadApprovals)
+          else if (students == null || members == null || moves == null)
+            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: AppColors.brandRed)))
+          else ...[
+            SectionLabel('STUDENT ENROLMENTS (${students.length})'),
+            if (students.isEmpty)
+              const EmptyState(icon: Icons.child_care_outlined, title: 'No enrolments waiting')
+            else
+              for (final student in students)
+                StudentTile(
+                  student: student,
+                  onTap: () => _open(StudentDetailScreen(studentId: student.id)),
+                  trailing: _approveReject(
+                    's${student.id}',
+                    onApprove: () => _decide('s${student.id}', () => SchoolApi.instance.setStudentStatus(student.id, 'active'),
+                        '${student.fullName} is enrolled. The parent is told.'),
+                    onReject: () async {
+                      if (await confirmAction(context, title: 'Reject enrolment?', message: 'The parent is told.', confirmLabel: 'Reject')) {
+                        await _decide('s${student.id}', () => SchoolApi.instance.setStudentStatus(student.id, 'rejected'), 'Enrolment rejected.');
+                      }
+                    },
                   ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(String role, int count) {
-    final isSelected = _selectedApprovalRole == role;
-    return FilterChip(
-      label: Text('$role ($count)'),
-      selected: isSelected,
-      onSelected: (_) => setState(() => _selectedApprovalRole = role),
-      selectedColor: AppColors.primaryGold.withValues(alpha: 0.15),
-      backgroundColor: AppColors.surface,
-      labelStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-        color: isSelected ? AppColors.primaryGold : AppColors.textSecondary,
-      ),
-      side: BorderSide(
-        color: isSelected ? AppColors.primaryGold : AppColors.border,
-        width: isSelected ? 1.2 : 0.8,
-      ),
-      showCheckmark: false,
-    );
-  }
-
-  // --- TAB 2: CLASSES & STAFF ---
-  Widget _buildClassesStaffTab() {
-    final classes = [
-      {'name': 'Primary 1', 'teacher': 'Mrs. Grace Okon', 'students': '28 Students', 'room': 'Room 101'},
-      {'name': 'Primary 2', 'teacher': 'Mr. Samuel Ade', 'students': '30 Students', 'room': 'Room 102'},
-      {'name': 'Primary 3', 'teacher': 'Mr. Michael Johnson', 'students': '25 Students', 'room': 'Room 104'},
-      {'name': 'JSS 1', 'teacher': 'Dr. Alabi', 'students': '34 Students', 'room': 'Room 201'},
-      {'name': 'SSS 2', 'teacher': 'Mrs. Chioma Nwachukwu', 'students': '32 Students', 'room': 'Science Lab A'},
-    ];
-
-    final staff = [
-      {'name': 'Mr. Michael Johnson', 'role': 'Primary 3 Lead Teacher', 'phone': '+234 803 111 0001'},
-      {'name': 'Mrs. Grace Okon', 'role': 'Primary 1 Class Teacher', 'phone': '+234 803 111 0002'},
-      {'name': 'Mr. Samuel Ade', 'role': 'Primary 2 Class Teacher', 'phone': '+234 803 111 0003'},
-      {'name': 'Dr. Alabi', 'role': 'JSS Section Coordinator', 'phone': '+234 803 111 0004'},
-      {'name': 'Officer David', 'role': 'School Gate Security Lead', 'phone': '+234 803 111 0005'},
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          // Sub-Tab Segmented Control
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() => _classesStaffSubTab = 0),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _classesStaffSubTab == 0 ? AppColors.surface : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: _classesStaffSubTab == 0
-                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4)]
-                            : null,
-                      ),
-                      child: Text(
-                        'Classrooms (${classes.length})',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: _classesStaffSubTab == 0 ? FontWeight.bold : FontWeight.w500,
-                          color: _classesStaffSubTab == 0 ? AppColors.primaryGold : AppColors.textSecondary,
-                        ),
-                      ),
+                ),
+            const SizedBox(height: 20),
+            SectionLabel('STAFF AND PARENTS (${members.length})'),
+            if (members.isEmpty)
+              const EmptyState(icon: Icons.how_to_reg_outlined, title: 'No sign-ups waiting')
+            else
+              for (final member in members)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    title: Text(member.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    subtitle: Text(
+                      [member.roleLabel, ?member.className, member.email].join(' • '),
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    trailing: _approveReject(
+                      'm${member.id}',
+                      onApprove: () => _decide('m${member.id}', () => SchoolApi.instance.reviewRegistration(member.id, 'active'),
+                          '${member.fullName} is approved and can sign in.'),
+                      onReject: () async {
+                        if (await confirmAction(context, title: 'Reject ${member.fullName}?', message: 'They are told.', confirmLabel: 'Reject')) {
+                          await _decide('m${member.id}', () => SchoolApi.instance.reviewRegistration(member.id, 'rejected'), 'Registration rejected.');
+                        }
+                      },
                     ),
                   ),
                 ),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() => _classesStaffSubTab = 1),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _classesStaffSubTab == 1 ? AppColors.surface : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: _classesStaffSubTab == 1
-                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4)]
-                            : null,
-                      ),
-                      child: Text(
-                        'Staff Directory (${staff.length})',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: _classesStaffSubTab == 1 ? FontWeight.bold : FontWeight.w500,
-                          color: _classesStaffSubTab == 1 ? AppColors.primaryGold : AppColors.textSecondary,
-                        ),
-                      ),
+            const SizedBox(height: 20),
+            SectionLabel('CLASS MOVES (${moves.length})'),
+            if (moves.isEmpty)
+              const EmptyState(icon: Icons.swap_horiz_rounded, title: 'No class moves requested')
+            else
+              for (final move in moves)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    title: Text(move.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    subtitle: Text('${move.from ?? 'No class'}  →  ${move.to ?? '?'}', style: const TextStyle(fontSize: 12.5)),
+                    trailing: _approveReject(
+                      'c${move.membershipId}',
+                      onApprove: () => _decide('c${move.membershipId}', () => SchoolApi.instance.decideClassChange(move.membershipId, approve: true),
+                          '${move.fullName} now teaches ${move.to}.'),
+                      onReject: () => _decide('c${move.membershipId}', () => SchoolApi.instance.decideClassChange(move.membershipId, approve: false),
+                          'The class move was refused.'),
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          Expanded(
-            child: _classesStaffSubTab == 0
-                ? ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: classes.length,
-                    itemBuilder: (context, index) {
-                      final c = classes[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryGold.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.meeting_room_rounded, color: AppColors.primaryGold, size: 20),
-                          ),
-                          title: Text(c['name']!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text('Teacher: ${c['teacher']} • ${c['room']}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-                          trailing: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.background,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Text(c['students']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          ),
-                        ),
-                      );
-                    },
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: staff.length,
-                    itemBuilder: (context, index) {
-                      final s = staff[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: AppColors.primaryGold.withValues(alpha: 0.12),
-                            child: Text(s['name']![0], style: const TextStyle(color: AppColors.primaryGold, fontWeight: FontWeight.bold)),
-                          ),
-                          title: Text(s['name']!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text('${s['role']} • ${s['phone']}', style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-                          trailing: const Icon(Icons.phone_rounded, color: AppColors.primaryGold, size: 18),
-                        ),
-                      );
-                    },
-                  ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  // --- TAB 3: SAFETY & AUDITS ---
-  Widget _buildAuditsTab(SchoolService service) {
-    final filtered = service.gateLogs.where((l) {
-      if (_selectedLogFilter == 'Arrivals' && l['type'] != 'arrival') return false;
-      if (_selectedLogFilter == 'Releases' && l['type'] != 'release') return false;
-      return true;
-    }).toList();
+  // --- Students ----------------------------------------------------------------
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text('Student Release & Arrival Audits', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-          const SizedBox(height: 4),
-          const Text('Verifiable log trail for every student gate movement.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 14),
+  Widget _searchField(String hint, ValueChanged<String> onChanged) => TextField(
+        decoration: InputDecoration(hintText: hint, prefixIcon: const Icon(Icons.search_rounded)),
+        onChanged: onChanged,
+      );
 
-          Row(
-            children: ['All', 'Arrivals', 'Releases'].map((f) {
-              final isSelected = _selectedLogFilter == f;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: FilterChip(
-                  label: Text(f),
-                  selected: isSelected,
-                  onSelected: (_) => setState(() => _selectedLogFilter = f),
-                  backgroundColor: AppColors.surface,
-                  selectedColor: AppColors.primaryGold.withValues(alpha: 0.12),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    color: isSelected ? AppColors.primaryGold : AppColors.textSecondary,
-                  ),
-                  side: BorderSide(
-                    color: isSelected ? AppColors.primaryGold : AppColors.border,
-                  ),
-                  showCheckmark: false,
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-
-          Expanded(
-            child: filtered.isEmpty
-                ? const Center(child: Text('No gate logs for this filter.', style: TextStyle(color: AppColors.textMuted)))
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final log = filtered[index];
-                      final isArrival = log['type'] == 'arrival';
-
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: Icon(
-                            isArrival ? Icons.login_rounded : Icons.logout_rounded,
-                            color: isArrival ? AppColors.success : AppColors.primaryGold,
-                            size: 20,
-                          ),
-                          title: Text(log['log'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          subtitle: Text('Status: ${log['status'] ?? 'Verified'}', style: const TextStyle(fontSize: 11)),
-                          trailing: Text(log['time'] ?? '', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 4: SETTINGS ---
-  Widget _buildSettingsTab() {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text('School Profile & Settings', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-          const SizedBox(height: 4),
-          const Text('Institution information and safety policies.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 20),
-
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                _buildSettingItem(icon: Icons.school_rounded, title: 'Institution', value: 'Apex Academy Portals'),
-                const Divider(color: AppColors.border, height: 20),
-                _buildSettingItem(icon: Icons.calendar_month_rounded, title: 'Academic Session', value: '2026 / 2027 Term 1'),
-                const Divider(color: AppColors.border, height: 20),
-                _buildSettingItem(icon: Icons.shield_rounded, title: 'Gate Verification', value: 'Mandatory QR + PIN'),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          AppButton(
-            text: 'Sign Out Admin Portal',
-            isSecondary: true,
-            icon: Icons.logout_rounded,
-            onPressed: () {
-              signOut(context);
-            },
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSettingItem({required IconData icon, required String title, required String value}) {
-    return Row(
+  Widget _buildStudentsTab() {
+    return Column(
       children: [
-        Icon(icon, color: AppColors.primaryGold, size: 20),
-        const SizedBox(width: 12),
-        Expanded(child: Text(title, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary))),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: _searchField('Search by name or card code', (v) => _debounced(() => _studentSearch = v.trim())),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: FilterChips(labels: _studentFilters.keys.toList(), selected: _studentFilter, onSelected: (f) => setState(() => _studentFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<Student>(
+            reloadKey: '$_studentFilter|$_studentSearch|$_version',
+            load: (page) => SchoolApi.instance.students(
+              status: _studentFilters[_studentFilter],
+              search: _studentSearch.isEmpty ? null : _studentSearch,
+              page: page,
+            ),
+            header: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  if (await showEnrolStudentSheet(context)) _changed();
+                },
+                icon: const Icon(Icons.person_add_rounded, color: AppColors.brandRed),
+                label: const Text('Add a student', style: TextStyle(color: AppColors.textPrimary)),
+              ),
+            ),
+            empty: const EmptyState(icon: Icons.groups_outlined, title: 'No students here'),
+            itemBuilder: (context, student) => StudentTile(student: student, onTap: () => _open(StudentDetailScreen(studentId: student.id))),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Staff -------------------------------------------------------------------
+
+  Future<void> _memberActions(SchoolMember member) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: CircleAvatar(child: Text(member.initials)),
+              title: Text(member.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text([member.roleLabel, member.email, ?member.phone].join(' • ')),
+            ),
+            const Divider(color: AppColors.border),
+            if (member.role == 'teacher' && member.status == 'active')
+              ListTile(leading: const Icon(Icons.class_rounded), title: const Text('Assign a class'), onTap: () => Navigator.pop(context, 'class')),
+            if (member.role == 'school_security' && member.status == 'active')
+              ListTile(leading: const Icon(Icons.edit_location_alt_rounded), title: const Text('Change gate or shift'), onTap: () => Navigator.pop(context, 'post')),
+            if (member.status == 'active')
+              ListTile(
+                leading: const Icon(Icons.pause_circle_outline_rounded, color: AppColors.error),
+                title: const Text('Suspend', style: TextStyle(color: AppColors.error)),
+                onTap: () => Navigator.pop(context, 'suspend'),
+              )
+            else
+              ListTile(leading: const Icon(Icons.check_circle_outline_rounded, color: AppColors.success), title: const Text('Activate'), onTap: () => Navigator.pop(context, 'activate')),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'class':
+        final classes = await SchoolApi.instance.classes();
+        if (!mounted) return;
+        final classId = await showModalBottomSheet<int>(
+          context: context,
+          backgroundColor: AppColors.surface,
+          builder: (context) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [for (final c in classes) ListTile(title: Text(c.name), onTap: () => Navigator.pop(context, c.id))],
+            ),
+          ),
+        );
+        if (classId != null) {
+          await _decide('t${member.id}', () => SchoolApi.instance.assignTeacher(member.id, classId), '${member.fullName}\'s class was changed.');
+        }
+      case 'post':
+        final gate = TextEditingController(text: member.assignedGate ?? '');
+        final shift = TextEditingController(text: member.shift ?? '');
+        final save = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('Post ${member.fullName}'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: gate, decoration: const InputDecoration(labelText: 'Gate')),
+                TextField(controller: shift, decoration: const InputDecoration(labelText: 'Shift')),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+            ],
+          ),
+        );
+        if (save == true) {
+          await _decide('p${member.id}', () => SchoolApi.instance.postSecurity(member.id, gate: gate.text, shift: shift.text), 'Posting updated.');
+        }
+      case 'suspend':
+        if (await confirmAction(context, title: 'Suspend ${member.fullName}?', message: 'They cannot use this school account until you activate it.', confirmLabel: 'Suspend')) {
+          await _decide('x${member.id}', () => SchoolApi.instance.reviewRegistration(member.id, 'suspended'), '${member.fullName} was suspended.');
+        }
+      case 'activate':
+        await _decide('x${member.id}', () => SchoolApi.instance.reviewRegistration(member.id, 'active'), '${member.fullName} is active.');
+    }
+  }
+
+  Widget _buildStaffTab() {
+    final role = _staffFilters[_staffFilter]!;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: _searchField('Search name, email or phone', (v) => _debounced(() => _staffSearch = v.trim())),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: FilterChips(labels: _staffFilters.keys.toList(), selected: _staffFilter, onSelected: (f) => setState(() => _staffFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<SchoolMember>(
+            reloadKey: '$_staffFilter|$_staffSearch|$_version',
+            load: (page) => SchoolApi.instance.members(role: role, search: _staffSearch.isEmpty ? null : _staffSearch, page: page),
+            header: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  if (await showCreateSchoolUserSheet(context, role: role)) _changed();
+                },
+                icon: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.brandRed),
+                label: Text('Create a ${_staffFilter.toLowerCase().replaceAll(RegExp(r's$'), '')}', style: const TextStyle(color: AppColors.textPrimary)),
+              ),
+            ),
+            empty: const EmptyState(icon: Icons.badge_outlined, title: 'Nobody here yet'),
+            itemBuilder: (context, member) => Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                onTap: () => _memberActions(member),
+                leading: CircleAvatar(
+                  backgroundColor: AppColors.brandRed.withValues(alpha: 0.13),
+                  child: Text(member.initials, style: const TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold)),
+                ),
+                title: Text(member.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                subtitle: Text(
+                  switch (member.role) {
+                    'teacher' => member.className ?? 'No class assigned',
+                    'parent' => '${member.childrenCount} child${member.childrenCount == 1 ? '' : 'ren'} • ${member.email}',
+                    _ => [member.assignedGate ?? 'No gate', member.shift ?? 'No shift'].join(' • '),
+                  },
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                trailing: Pill(
+                  member.status[0].toUpperCase() + member.status.substring(1),
+                  member.status == 'active' ? AppColors.success : (member.status == 'pending' ? AppColors.pending : AppColors.error),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Gate log ----------------------------------------------------------------
+
+  Widget _buildLogsTab() {
+    final (action, result) = _logFilters[_logFilter]!;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<SchoolGateLogEntry>(
+            reloadKey: '$_logFilter|$_version',
+            load: (page) => SchoolApi.instance.logs(action: action, result: result, page: page),
+            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'No gate activity yet'),
+            itemBuilder: (context, log) => SchoolGateLogTile(log: log),
           ),
         ),
       ],
@@ -839,17 +555,8 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    final schoolService = SchoolService.instance;
-    final pendingCount = schoolService.approvalRequests.where((r) => r.status == AccountStatus.pending).length;
-
-    final titles = [
-      'School Admin Control',
-      'Approval Requests',
-      'Classes & Staff',
-      'Safety Audits',
-      'School Settings',
-    ];
-
+    const titles = ['School Admin', 'Approvals', 'Students', 'Staff & Parents', 'Gate Log', 'Settings'];
+    final waiting = (_pendingStudents?.length ?? 0) + (_pendingMembers?.length ?? 0) + (_classMoves?.length ?? 0);
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
@@ -857,63 +564,50 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
         actions: [
           const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-            onPressed: () {
-              signOut(context);
-            },
-          ),
+          IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded, color: AppColors.error), onPressed: () => signOut(context)),
         ],
       ),
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([schoolService]),
-          builder: (context, child) {
-            final pending = schoolService.approvalRequests.where((r) => r.status == AccountStatus.pending).toList();
-
-            return IndexedStack(
-              index: _currentIndex,
-              children: [
-                _buildOverviewTab(schoolService, pending),
-                _buildApprovalsTab(schoolService),
-                _buildClassesStaffTab(),
-                _buildAuditsTab(schoolService),
-                _buildSettingsTab(),
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [
+            _buildOverviewTab(),
+            _buildApprovalsTab(),
+            _buildStudentsTab(),
+            _buildStaffTab(),
+            _buildLogsTab(),
+            ProfileTab(
+              extra: [
+                ProfileLinkCard(
+                  icon: Icons.class_rounded,
+                  title: 'Classes',
+                  subtitle: 'Add, rename and view classes and today\'s attendance',
+                  onTap: () => _open(const SchoolClassesScreen()),
+                ),
+                ProfileLinkCard(
+                  icon: Icons.campaign_rounded,
+                  title: 'School Alerts',
+                  subtitle: 'Send safety alerts, bus delays and notices',
+                  onTap: () => _open(const SchoolNoticesScreen(canPost: true, canDeleteAny: true)),
+                ),
               ],
-            );
-          },
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) {
+          if (index != _currentIndex) _changed();
+          setState(() => _currentIndex = index);
+        },
         items: [
-          const PasspointNavItem(
-            icon: Icons.dashboard_outlined,
-            activeIcon: Icons.dashboard_rounded,
-            label: 'Overview',
-          ),
-          PasspointNavItem(
-            icon: Icons.how_to_reg_outlined,
-            activeIcon: Icons.how_to_reg_rounded,
-            label: 'Approvals',
-            badgeCount: pendingCount > 0 ? pendingCount : null,
-          ),
-          const PasspointNavItem(
-            icon: Icons.class_outlined,
-            activeIcon: Icons.class_rounded,
-            label: 'Classes/Staff',
-          ),
-          const PasspointNavItem(
-            icon: Icons.checklist_rtl_rounded,
-            activeIcon: Icons.checklist_rounded,
-            label: 'Audits',
-          ),
-          const PasspointNavItem(
-            icon: Icons.tune_rounded,
-            activeIcon: Icons.settings_rounded,
-            label: 'Settings',
-          ),
+          const PasspointNavItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded, label: 'Overview'),
+          PasspointNavItem(icon: Icons.how_to_reg_outlined, activeIcon: Icons.how_to_reg_rounded, label: 'Approvals', badgeCount: waiting > 0 ? waiting : null),
+          const PasspointNavItem(icon: Icons.groups_outlined, activeIcon: Icons.groups_rounded, label: 'Students'),
+          const PasspointNavItem(icon: Icons.badge_outlined, activeIcon: Icons.badge_rounded, label: 'Staff'),
+          const PasspointNavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Gate Log'),
+          const PasspointNavItem(icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings'),
         ],
       ),
     );
