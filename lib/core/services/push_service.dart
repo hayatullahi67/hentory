@@ -32,12 +32,19 @@ class PushService {
 
   bool _ready = false;
   String? _token;
+  bool _openedAppFromNotification = false;
 
-  /// Called when the user taps a notification. Set by the app to open the list.
+  /// Called when the user taps a notification while the app is running. Set
+  /// by the app to open the list.
   VoidCallback? onOpened;
 
-  /// True once Firebase is connected on this phone.
-  bool get isReady => _ready;
+  /// True once, when a tapped notification started the app: the list should
+  /// open as soon as the user is signed in (see [continueAfterSignIn]).
+  bool takeLaunchTap() {
+    final tapped = _openedAppFromNotification;
+    _openedAppFromNotification = false;
+    return tapped;
+  }
 
   Future<void> init() async {
     // Only Android is set up for now; iPhone needs its own Firebase file.
@@ -63,11 +70,10 @@ class PushService {
       });
       _ready = true;
 
-      // Tapped while the app was closed.
+      // Tapped while the app was closed: wait until the sign-in is restored.
       final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) {
-        Future<void>.delayed(const Duration(seconds: 2), () => onOpened?.call());
-      }
+      final launch = await _local.getNotificationAppLaunchDetails();
+      _openedAppFromNotification = initial != null || (launch?.didNotificationLaunchApp ?? false);
     } catch (error) {
       debugPrint('Push notifications are off on this phone: $error');
     }

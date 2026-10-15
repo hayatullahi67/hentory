@@ -3,6 +3,7 @@ import '../api/api.dart';
 import '../constants/enums.dart';
 import '../models/account_models.dart';
 import 'notification_service.dart';
+import 'photo_cache.dart';
 import 'push_service.dart';
 
 /// The signed-in user and their accounts (memberships), kept in step with
@@ -11,12 +12,7 @@ import 'push_service.dart';
 class AccountService extends ChangeNotifier {
   AccountService._() {
     // A session that ended on the backend leaves nobody signed in here either.
-    _api.onSessionEnded.listen((_) {
-      _user = null;
-      _memberships = const [];
-      _active = null;
-      notifyListeners();
-    });
+    _api.onSessionEnded.listen((_) => _forgetUser());
   }
 
   static final AccountService instance = AccountService._();
@@ -128,10 +124,16 @@ class AccountService extends ChangeNotifier {
 
   Future<void> _clear() async {
     await _api.clearSession();
+    _forgetUser();
+  }
+
+  /// Nobody is signed in any more: drop everything kept about the last user.
+  void _forgetUser() {
     _user = null;
     _memberships = const [];
     _active = null;
     NotificationService.instance.reset();
+    PhotoCache.clear();
     notifyListeners();
   }
 

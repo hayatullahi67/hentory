@@ -4,6 +4,7 @@ import '../../../core/models/account_models.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/services/directory_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/picker_sheet.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../data/school_api.dart';
@@ -36,9 +37,8 @@ class _EnrolStudentSheetState extends State<_EnrolStudentSheet> {
   final _nameController = TextEditingController();
   ReleaseMode _releaseMode = ReleaseMode.authorizedPickup;
   int? _classId;
-  int? _parentMembershipId;
+  PickItem? _parent;
   List<PickItem>? _classes;
-  List<SchoolMember>? _parents;
   bool _saving = false;
 
   bool get _isAdmin => AccountService.instance.activeMembership?.role == UserRole.schoolAdmin;
@@ -52,11 +52,21 @@ class _EnrolStudentSheetState extends State<_EnrolStudentSheet> {
     }).catchError((Object error) {
       if (mounted) showErrorSnack(context, error);
     });
-    if (_isAdmin) {
-      SchoolApi.instance.members(role: 'parent', status: 'active').then((page) {
-        if (mounted) setState(() => _parents = page.items);
-      }).catchError((Object _) {});
-    }
+  }
+
+  /// Searches every approved parent at the school, not just the first page.
+  Future<void> _pickParent() async {
+    final picked = await showPickerSheet(
+      context,
+      title: 'Link a Parent',
+      searchable: true,
+      load: (search) async {
+        final page = await SchoolApi.instance.members(role: 'parent', status: 'active', search: search.isEmpty ? null : search);
+        return [for (final p in page.items) PickItem(id: p.id, label: p.fullName, subtitle: p.email)];
+      },
+      emptyMessage: 'No approved parents yet.',
+    );
+    if (picked != null) setState(() => _parent = picked);
   }
 
   @override
@@ -74,7 +84,7 @@ class _EnrolStudentSheetState extends State<_EnrolStudentSheet> {
         fullName: _nameController.text,
         classId: _classId!,
         releaseMode: _releaseMode,
-        parentMembershipId: _parentMembershipId,
+        parentMembershipId: _parent?.id,
       );
       if (!mounted) return;
       showSuccessSnack(
@@ -141,18 +151,25 @@ class _EnrolStudentSheetState extends State<_EnrolStudentSheet> {
               ),
               const SizedBox(height: 6),
               Text(_releaseMode.help, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-              if (_isAdmin && (_parents?.isNotEmpty ?? false)) ...[
+              if (_isAdmin) ...[
                 const SizedBox(height: 14),
-                DropdownButtonFormField<int?>(
-                  initialValue: _parentMembershipId,
-                  isExpanded: true,
-                  dropdownColor: AppColors.surface,
-                  decoration: const InputDecoration(labelText: 'Parent (optional)', prefixIcon: Icon(Icons.family_restroom_rounded, size: 20)),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('No parent yet')),
-                    ..._parents!.map((p) => DropdownMenuItem<int?>(value: p.id, child: Text('${p.fullName} (${p.email})'))),
-                  ],
-                  onChanged: (value) => setState(() => _parentMembershipId = value),
+                Material(
+                  color: AppColors.surfaceElevated,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.border)),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    onTap: _pickParent,
+                    leading: const Icon(Icons.family_restroom_rounded, size: 20, color: AppColors.textSecondary),
+                    title: Text(_parent?.label ?? 'Parent (optional)', style: const TextStyle(fontSize: 14)),
+                    subtitle: Text(_parent?.subtitle ?? 'Tap to search the school\'s parents', style: const TextStyle(fontSize: 12)),
+                    trailing: _parent == null
+                        ? const Icon(Icons.search_rounded)
+                        : IconButton(
+                            tooltip: 'No parent',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => setState(() => _parent = null),
+                          ),
+                  ),
                 ),
               ],
               const SizedBox(height: 20),

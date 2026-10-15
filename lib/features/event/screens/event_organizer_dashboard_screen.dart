@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
+import '../../../core/models/account_models.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
+import '../../../core/widgets/picker_sheet.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../auth/forgot_password_screen.dart';
@@ -99,35 +101,6 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
     );
   }
 
-  /// Lets the organiser pick one of their active events.
-  Future<PlannedEvent?> _pickEvent(String title) async {
-    final events = (await EventApi.instance.events(status: 'active')).items;
-    if (!mounted) return null;
-    if (events.isEmpty) {
-      showErrorSnack(context, 'Create an event first.');
-      return null;
-    }
-    return showModalBottomSheet<PlannedEvent>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
-            for (final event in events)
-              ListTile(
-                leading: Icon(eventTypeIcon(event.type), color: AppColors.brandRed),
-                title: Text(event.title),
-                subtitle: Text(formatEventDate(event.startsAt)),
-                onTap: () => Navigator.pop(context, event),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 
   // --- Overview ----------------------------------------------------------------
 
@@ -314,10 +287,10 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
     try {
       switch (action) {
         case 'event':
-          final event = await _pickEvent('Which event should ${officer.fullName} work?');
+          final event = await pickActiveEvent(context, 'Which event should ${officer.fullName} work?');
           if (event == null) return;
           await EventApi.instance.postOfficer(officer.id, eventId: event.id);
-          if (mounted) showSuccessSnack(context, '${officer.fullName} now works ${event.title}. They are notified.');
+          if (mounted) showSuccessSnack(context, '${officer.fullName} now works ${event.label}. They are notified.');
           _changed();
         case 'gate':
           final controller = TextEditingController(text: officer.assignedGate ?? '');
@@ -459,6 +432,18 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
   }
 }
 
+/// Lets the organiser search and pick one of their active events.
+Future<PickItem?> pickActiveEvent(BuildContext context, String title) => showPickerSheet(
+      context,
+      title: title,
+      searchable: true,
+      load: (search) async {
+        final page = await EventApi.instance.events(status: 'active', search: search.isEmpty ? null : search);
+        return [for (final e in page.items) PickItem(id: e.id, label: e.title, subtitle: '${formatEventDate(e.startsAt)} • ${e.venue}')];
+      },
+      emptyMessage: 'No active events. Create an event first.',
+    );
+
 /// The organiser adds a door officer for one of their events, with a
 /// starting password. They choose their own at first sign-in.
 class _AddOfficerSheet extends StatefulWidget {
@@ -475,19 +460,8 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _gateController = TextEditingController();
-  int? _eventId;
-  List<PlannedEvent>? _events;
+  PickItem? _event;
   bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    EventApi.instance.events(status: 'active').then((page) {
-      if (mounted) setState(() => _events = page.items);
-    }).catchError((Object error) {
-      if (mounted) showErrorSnack(context, error);
-    });
-  }
 
   @override
   void dispose() {
@@ -499,6 +473,12 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final event = _event;
+    if (event == null) {
+      showErrorSnack(context, 'Choose the event they will work.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     final phone = _phoneController.text.trim();
     try {
@@ -507,7 +487,7 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
         'email': _emailController.text.trim(),
         if (phone.isNotEmpty) 'phone': phone,
         'password': _passwordController.text,
-        'eventId': _eventId,
+        'eventId': event.id,
         if (_gateController.text.trim().isNotEmpty) 'assignedGate': _gateController.text.trim(),
       });
       if (!mounted) return;
@@ -522,7 +502,6 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final events = _events;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
@@ -564,20 +543,21 @@ class _AddOfficerSheetState extends State<_AddOfficerSheet> {
                 validator: validateNewPassword,
               ),
               const SizedBox(height: 12),
-              if (events == null)
-                const Center(child: CircularProgressIndicator(color: AppColors.brandRed))
-              else if (events.isEmpty)
-                const Text('Create an event first.', style: TextStyle(color: AppColors.error))
-              else
-                DropdownButtonFormField<int>(
-                  initialValue: _eventId,
-                  isExpanded: true,
-                  dropdownColor: AppColors.surface,
-                  decoration: const InputDecoration(labelText: 'Event they work', prefixIcon: Icon(Icons.event_rounded, size: 20)),
-                  items: events.map((e) => DropdownMenuItem(value: e.id, child: Text(e.title))).toList(),
-                  onChanged: (value) => setState(() => _eventId = value),
-                  validator: (value) => value == null ? 'Select the event' : null,
+              Material(
+                color: AppColors.surfaceElevated,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.border)),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  onTap: () async {
+                    final picked = await pickActiveEvent(context, 'Which event will they work?');
+                    if (picked != null) setState(() => _event = picked);
+                  },
+                  leading: const Icon(Icons.event_rounded, size: 20, color: AppColors.textSecondary),
+                  title: Text(_event?.label ?? 'Event they work', style: const TextStyle(fontSize: 14)),
+                  subtitle: Text(_event?.subtitle ?? 'Tap to choose one of your active events', style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.arrow_drop_down_rounded),
                 ),
+              ),
               const SizedBox(height: 12),
               AppTextField(labelText: 'Door (optional)', hintText: 'e.g. Main Entrance', controller: _gateController, prefixIcon: Icons.door_front_door_outlined),
               const SizedBox(height: 20),

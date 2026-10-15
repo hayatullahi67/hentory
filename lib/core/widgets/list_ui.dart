@@ -230,6 +230,20 @@ class FilterChips extends StatelessWidget {
   }
 }
 
+/// Covers the screen with a spinner while a check runs. Neither a tap nor
+/// the phone's back button closes it; the caller closes it with
+/// `Navigator.pop` once the answer is in.
+void showWaiting(BuildContext context) {
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: Center(child: CircularProgressIndicator(color: AppColors.brandRed)),
+    ),
+  );
+}
+
 /// Asks "are you sure?" and returns true when confirmed.
 Future<bool> confirmAction(
   BuildContext context, {

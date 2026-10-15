@@ -13,11 +13,7 @@ import 'school_ui.dart';
 /// Returns true when something changed.
 Future<bool> runSchoolGateCheck(BuildContext context, String code) async {
   final navigator = Navigator.of(context);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const Center(child: CircularProgressIndicator(color: AppColors.brandRed)),
-  );
+  showWaiting(context);
   SchoolGateLookup lookup;
   try {
     lookup = await SchoolApi.instance.lookup(code);

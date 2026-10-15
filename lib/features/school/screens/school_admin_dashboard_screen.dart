@@ -428,15 +428,37 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
     if (action == null || !mounted) return;
     switch (action) {
       case 'class':
-        final classes = await SchoolApi.instance.classes();
+        final List<SchoolClassInfo> classes;
+        try {
+          classes = await SchoolApi.instance.classes();
+        } catch (error) {
+          if (mounted) showErrorSnack(context, error);
+          return;
+        }
         if (!mounted) return;
+        if (classes.isEmpty) {
+          showErrorSnack(context, 'Add your classes first (Settings → Classes).');
+          return;
+        }
         final classId = await showModalBottomSheet<int>(
           context: context,
           backgroundColor: AppColors.surface,
+          isScrollControlled: true,
           builder: (context) => SafeArea(
             child: ListView(
               shrinkWrap: true,
-              children: [for (final c in classes) ListTile(title: Text(c.name), onTap: () => Navigator.pop(context, c.id))],
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text('Class for ${member.fullName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                for (final c in classes)
+                  ListTile(
+                    title: Text(c.name),
+                    trailing: c.id == member.classId ? const Icon(Icons.check_rounded, color: AppColors.success) : null,
+                    onTap: () => Navigator.pop(context, c.id),
+                  ),
+              ],
             ),
           ),
         );

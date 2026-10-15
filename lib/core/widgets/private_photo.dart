@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import '../api/api.dart';
+import '../services/photo_cache.dart';
 import '../theme/app_colors.dart';
 
 /// A round picture that is private on the backend (a student's photo): it is
@@ -14,14 +14,6 @@ class PrivatePhoto extends StatelessWidget {
 
   const PrivatePhoto({super.key, required this.url, required this.initials, this.radius = 24});
 
-  static final Map<String, Future<Uint8List>> _cache = {};
-
-  static Future<Uint8List> _load(String url) =>
-      _cache.putIfAbsent(url, () => ApiClient.instance.getBytes(url).catchError((Object error) {
-            _cache.remove(url);
-            throw error;
-          }));
-
   @override
   Widget build(BuildContext context) {
     final fallback = CircleAvatar(
@@ -32,7 +24,7 @@ class PrivatePhoto extends StatelessWidget {
     final address = url;
     if (address == null) return fallback;
     return FutureBuilder<Uint8List>(
-      future: _load(address),
+      future: PhotoCache.load(address),
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         return bytes == null ? fallback : CircleAvatar(radius: radius, backgroundImage: MemoryImage(bytes));

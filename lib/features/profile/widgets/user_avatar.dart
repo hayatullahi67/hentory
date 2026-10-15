@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import '../../../core/api/api.dart';
 import '../../../core/models/account_models.dart';
+import '../../../core/services/photo_cache.dart';
 import '../../../core/theme/app_colors.dart';
 
 /// A round picture of the user: their photo when they have one, otherwise
@@ -13,15 +13,6 @@ class UserAvatar extends StatelessWidget {
   final double radius;
 
   const UserAvatar({super.key, required this.user, this.radius = 36});
-
-  static final Map<String, Future<Uint8List>> _cache = {};
-
-  /// Loads a photo once per address. The address changes with the picture.
-  static Future<Uint8List> _load(String url) =>
-      _cache.putIfAbsent(url, () => ApiClient.instance.getBytes(url).catchError((Object error) {
-            _cache.remove(url);
-            throw error;
-          }));
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +27,7 @@ class UserAvatar extends StatelessWidget {
     final url = user.photoUrl;
     if (url == null) return initials;
     return FutureBuilder<Uint8List>(
-      future: _load(url),
+      future: PhotoCache.load(url),
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) return initials;

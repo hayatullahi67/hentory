@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/enums.dart';
+import '../../../core/models/account_models.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/services/directory_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -102,15 +105,24 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       await _run(() => SchoolApi.instance.removeStudentPhoto(student.id), 'Photo removed.');
       return;
     }
-    final picked = await ImagePicker().pickImage(
-      source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 85,
-    );
-    if (picked == null) return;
-    final bytes = await picked.readAsBytes();
-    await _run(() => SchoolApi.instance.uploadStudentPhoto(student.id, bytes, picked.name), 'Photo updated. Security sees it at the gate.');
+    final String fileName;
+    final Uint8List bytes;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      fileName = picked.name;
+      bytes = await picked.readAsBytes();
+    } catch (_) {
+      // Usually the camera or photos permission was refused.
+      if (mounted) showErrorSnack(context, 'Could not open the camera or gallery. Allow PassPoint to use them in your phone settings.');
+      return;
+    }
+    await _run(() => SchoolApi.instance.uploadStudentPhoto(student.id, bytes, fileName), 'Photo updated. Security sees it at the gate.');
   }
 
   Future<void> _changeReleaseMode() async {
@@ -144,7 +156,13 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
   Future<void> _moveClass() async {
     final student = _student!;
     final schoolId = AccountService.instance.activeMembership!.organization.id;
-    final classes = await DirectoryService.instance.classes(schoolId);
+    final List<PickItem> classes;
+    try {
+      classes = await DirectoryService.instance.classes(schoolId);
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+      return;
+    }
     if (!mounted) return;
     final picked = await showModalBottomSheet<int>(
       context: context,

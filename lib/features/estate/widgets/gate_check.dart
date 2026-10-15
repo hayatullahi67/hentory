@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/list_ui.dart';
 import '../../auth/auth_flow.dart';
 import '../data/estate_api.dart';
 import '../data/estate_models.dart';
@@ -11,11 +12,7 @@ import '../data/estate_models.dart';
 /// Returns true when something changed (a visitor admitted or refused).
 Future<bool> runGateCheck(BuildContext context, String code) async {
   final navigator = Navigator.of(context);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const Center(child: CircularProgressIndicator(color: AppColors.brandRed)),
-  );
+  showWaiting(context);
   GateLookup lookup;
   try {
     lookup = await EstateApi.instance.lookup(code);

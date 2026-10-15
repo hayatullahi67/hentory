@@ -83,21 +83,28 @@ class NotificationService extends ChangeNotifier {
     }
   }
 
+  /// Each fresh start begins a new generation; answers to older requests are ignored.
+  int _generation = 0;
+
   /// Loads the newest page again (pull to refresh, or opening the list).
   Future<void> loadFirstPage() async {
+    _generation++;
     _page = 0;
     _hasMore = true;
     _items = const [];
+    _loading = false;
     await loadMore();
   }
 
   /// Loads the next page of older notifications.
   Future<void> loadMore() async {
     if (_loading || !_hasMore) return;
+    final generation = _generation;
     _loading = true;
     notifyListeners();
     try {
       final reply = await _api.get('/api/notifications', query: {'page': _page + 1});
+      if (generation != _generation) return;
       final list = reply['notifications'];
       final next = list is List
           ? list.whereType<Map<String, dynamic>>().map(AppNotification.fromJson).toList()
@@ -108,8 +115,10 @@ class NotificationService extends ChangeNotifier {
       _hasMore = _items.length < total && next.isNotEmpty;
       _setUnread(reply['unreadCount']);
     } finally {
-      _loading = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -130,6 +139,8 @@ class NotificationService extends ChangeNotifier {
 
   /// Forgets everything (on sign-out).
   void reset() {
+    _generation++;
+    _loading = false;
     _items = const [];
     _unreadCount = 0;
     _page = 0;

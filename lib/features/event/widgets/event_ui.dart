@@ -112,7 +112,9 @@ class InvitationTile extends StatelessWidget {
         leading: CircleAvatar(
           backgroundColor: category.withValues(alpha: 0.15),
           child: Text(
-            invitation.category == 'regular' ? invitation.guestName[0].toUpperCase() : invitation.categoryLabel,
+            invitation.category != 'regular'
+                ? invitation.categoryLabel
+                : (invitation.guestName.trim().isEmpty ? '?' : invitation.guestName.trim()[0].toUpperCase()),
             style: TextStyle(color: category, fontWeight: FontWeight.bold, fontSize: invitation.category == 'regular' ? 16 : 11),
           ),
         ),
@@ -336,11 +338,7 @@ class _InvitationSheetState extends State<_InvitationSheet> {
 /// Returns true when something changed.
 Future<bool> runDoorCheck(BuildContext context, String code, {int? eventId}) async {
   final navigator = Navigator.of(context);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const Center(child: CircularProgressIndicator(color: AppColors.brandRed)),
-  );
+  showWaiting(context);
   DoorLookup lookup;
   try {
     lookup = await EventApi.instance.lookup(code, eventId: eventId);

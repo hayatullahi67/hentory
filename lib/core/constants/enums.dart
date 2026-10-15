@@ -178,31 +178,3 @@ extension UserRoleExtension on UserRole {
       this == UserRole.schoolSecurity ||
       this == UserRole.eventSecurity;
 }
-
-enum AccountStatus {
-  pending,
-  approved,
-  active,
-  rejected,
-  suspended,
-  blocked,
-}
-
-extension AccountStatusExtension on AccountStatus {
-  String get label {
-    switch (this) {
-      case AccountStatus.pending:
-        return 'Pending Approval';
-      case AccountStatus.approved:
-        return 'Approved';
-      case AccountStatus.active:
-        return 'Active';
-      case AccountStatus.rejected:
-        return 'Rejected';
-      case AccountStatus.suspended:
-        return 'Suspended';
-      case AccountStatus.blocked:
-        return 'Blocked';
-    }
-  }
-}

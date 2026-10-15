@@ -5,6 +5,7 @@ import '../../core/services/account_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/push_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../notifications/notifications_screen.dart';
 import 'auth_routes.dart';
 import 'choose_account_screen.dart';
 import 'choose_password_screen.dart';
@@ -39,15 +40,21 @@ Widget nextScreenAfterSignIn() {
 /// Replaces everything on screen with the next step for the signed-in user.
 void continueAfterSignIn(BuildContext context) {
   final user = AccountService.instance.user;
+  final ready = user != null && !user.mustChangePassword;
   // Pushes and the unread badge, once the account can actually be used.
-  if (user != null && !user.mustChangePassword) {
+  if (ready) {
     PushService.instance.registerDevice();
     NotificationService.instance.refreshUnreadCount();
   }
-  Navigator.of(context).pushAndRemoveUntil(
+  final navigator = Navigator.of(context);
+  navigator.pushAndRemoveUntil(
     MaterialPageRoute(builder: (_) => nextScreenAfterSignIn()),
     (_) => false,
   );
+  // The app was opened by tapping a notification: show it now.
+  if (ready && user.emailVerified && PushService.instance.takeLaunchTap()) {
+    navigator.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+  }
 }
 
 /// Signs out of this phone and returns to the welcome screen.

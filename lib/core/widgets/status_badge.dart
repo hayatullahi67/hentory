@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
-import '../constants/enums.dart';
 
 class StatusBadge extends StatelessWidget {
   final String statusText;
@@ -14,39 +12,7 @@ class StatusBadge extends StatelessWidget {
     required this.backgroundColor,
   });
 
-  /// Factory constructor to construct standard badges from [AccountStatus]
-  factory StatusBadge.fromStatus(AccountStatus status, {Key? key}) {
-    Color textColor;
-    Color bgColor;
-    String text = status.label;
-
-    switch (status) {
-      case AccountStatus.pending:
-        textColor = AppColors.pending;
-        bgColor = AppColors.pending.withValues(alpha: 0.12);
-        break;
-      case AccountStatus.approved:
-      case AccountStatus.active:
-        textColor = AppColors.success;
-        bgColor = AppColors.success.withValues(alpha: 0.12);
-        break;
-      case AccountStatus.rejected:
-      case AccountStatus.suspended:
-      case AccountStatus.blocked:
-        textColor = AppColors.error;
-        bgColor = AppColors.error.withValues(alpha: 0.12);
-        break;
-    }
-
-    return StatusBadge(
-      key: key,
-      statusText: text,
-      textColor: textColor,
-      backgroundColor: bgColor,
-    );
-  }
-
-  /// Factory constructor for general verification results or other states
+  /// A badge in [color] on a faint background of the same colour.
   factory StatusBadge.custom({
     required String text,
     required Color color,

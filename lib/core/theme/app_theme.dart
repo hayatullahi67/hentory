@@ -177,6 +177,4 @@ class AppTheme {
       ),
     );
   }
-
-  static ThemeData get lightTheme => darkTheme;
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -31,7 +30,15 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
         centerTitle: true,
-        actions: const [NotificationBellButton(), AccountSwitchAppBarButton()],
+        actions: [
+          IconButton(
+            tooltip: 'Send an alert',
+            icon: const Icon(Icons.campaign_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SchoolNoticesScreen(canPost: true))),
+          ),
+          const NotificationBellButton(),
+          const AccountSwitchAppBarButton(),
+        ],
       ),
       body: SafeArea(
         child: IndexedStack(
@@ -72,16 +79,6 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
           ],
         ),
       ),
-      floatingActionButton: _currentIndex == 0
-          ? FloatingActionButton.small(
-              tooltip: 'Send an alert',
-              backgroundColor: AppColors.brandRed,
-              foregroundColor: Colors.white,
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SchoolNoticesScreen(canPost: true))),
-              child: const Icon(Icons.campaign_rounded),
-            )
-          : null,
-      floatingActionButtonLocation: FloatingActionButtonLocation.endTop,
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
         onTap: (index) {

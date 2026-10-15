@@ -117,7 +117,7 @@ class _CodeScannerScreenState extends State<CodeScannerScreen> {
             child: Column(
               children: [
                 const Text(
-                  'Point the camera at the visitor\'s QR code',
+                  'Point the camera at the QR code',
                   style: TextStyle(color: Colors.white, fontSize: 14),
                   textAlign: TextAlign.center,
                 ),
