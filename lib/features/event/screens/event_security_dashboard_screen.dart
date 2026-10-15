@@ -1,536 +1,172 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../notifications/notification_bell_button.dart';
-import '../../auth/auth_flow.dart';
+import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/code_scanner_screen.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../scanner/screens/qr_scanner_screen.dart';
-import '../../scanner/widgets/manual_code_sheet.dart';
-import '../models/event_models.dart';
+import '../../notifications/notification_bell_button.dart';
+import '../../profile/widgets/profile_tab.dart';
+import '../data/event_api.dart';
+import '../data/event_models.dart';
+import '../widgets/event_ui.dart';
 
+/// The door officer's terminal for the one event they are assigned to:
+/// scan or type invitation codes, search the guest list, and the door log.
 class EventSecurityDashboardScreen extends StatefulWidget {
-  final int initialIndex;
-
-  const EventSecurityDashboardScreen({super.key, this.initialIndex = 0});
+  const EventSecurityDashboardScreen({super.key});
 
   @override
-  State<EventSecurityDashboardScreen> createState() =>
-      _EventSecurityDashboardScreenState();
+  State<EventSecurityDashboardScreen> createState() => _EventSecurityDashboardScreenState();
 }
 
-class _EventSecurityDashboardScreenState
-    extends State<EventSecurityDashboardScreen> {
-  late int _currentIndex;
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
+class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScreen> {
+  int _currentIndex = 0;
+  int _version = 0;
+  EventDashboard? _dashboard;
+  Object? _error;
+  String _search = '';
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _load();
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _debounce?.cancel();
     super.dispose();
   }
 
-  void _handleManualCodeEntry(BuildContext context) {
-    ManualCodeSheet.show(
-      context: context,
-      onVerify: (code) {
-        final success = EventService.instance.checkInGuestManual(code);
-        if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Text('Guest checked in successfully (PIN: $code)!'),
-                ],
-              ),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.success,
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(
-                    Icons.highlight_off_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Text('Invalid or Already Used Code: $code'),
-                ],
-              ),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.error,
-            ),
-          );
-        }
-      },
-    );
+  Future<void> _load() async {
+    try {
+      final dashboard = await EventApi.instance.dashboard();
+      if (mounted) {
+        setState(() {
+          _dashboard = dashboard;
+          _error = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
   }
 
-  // --- TAB 0: SCANNER TERMINAL ---
-  Widget _buildTerminalTab(
-    EventService service,
-    EventModel activeEvent,
-    int checkedIn,
-    int expected,
-  ) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
+  void _changed() {
+    setState(() => _version++);
+    _load();
+  }
 
-          // Terminal Status Card
+  Future<void> _check(String? code) async {
+    if (code == null || code.trim().isEmpty || !mounted) return;
+    if (await runDoorCheck(context, code)) _changed();
+  }
+
+  Future<void> _typeCode() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Enter Invitation Code'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'e.g. GUEST2'),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Check')),
+        ],
+      ),
+    );
+    await _check(code);
+  }
+
+  Widget _noEvent() => const Padding(
+        padding: EdgeInsets.all(20),
+        child: EmptyState(
+          icon: Icons.event_busy_rounded,
+          title: 'No event assigned',
+          message: 'The organiser has not assigned you to an event yet. You will be notified when they do.',
+        ),
+      );
+
+  Widget _buildDoorTab(PlannedEvent? event) {
+    final dashboard = _dashboard;
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        children: [
           Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border, width: 0.9),
-            ),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                const Icon(Icons.badge_rounded, color: AppColors.brandRed, size: 30),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(AccountService.instance.user?.fullName ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       Text(
-                        activeEvent.title,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: AppColors.success,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Gate 1 Terminal Online',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.success,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                        [dashboard?.assignedGate ?? 'Door not set', if (dashboard != null) '${dashboard.myCheckIns} checked in by you'].join(' • '),
+                        style: const TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w600),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.brandRed,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Security',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
-
-          // Metric Cards Row (Overflow-proof reusable StatsCards)
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Admitted',
-                  value: '$checkedIn',
-                  valueColor: AppColors.success,
-                  trendText: 'Checked In',
-                  trendColor: AppColors.success,
-                  onTap: () => setState(() => _currentIndex = 1),
+          const SizedBox(height: 16),
+          if (dashboard == null && _error != null)
+            EmptyState.error(_error!, onRetry: _load)
+          else if (dashboard == null)
+            const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator(color: AppColors.brandRed)))
+          else if (event == null)
+            _noEvent()
+          else ...[
+            EventCard(event: event),
+            const SizedBox(height: 8),
+            if (!event.isActive)
+              Text('This event is ${event.status}: the door is closed.', style: const TextStyle(color: AppColors.error), textAlign: TextAlign.center)
+            else ...[
+              SizedBox(
+                height: 140,
+                child: ElevatedButton(
+                  onPressed: () async => _check(await scanCode(context, title: 'Scan Invitation')),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.brandRed,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
+                  child: const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.qr_code_scanner_rounded, size: 52),
+                      SizedBox(height: 10),
+                      Text('Scan Invitation', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Remaining',
-                  value: '$expected',
-                  trendText: 'Expected',
-                  trendColor: AppColors.neutral,
-                  onTap: () => setState(() => _currentIndex = 2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Capacity',
-                  value: '${activeEvent.totalCapacity}',
-                  trendText: 'Max Guests',
-                  trendColor: AppColors.primaryGold,
-                ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _typeCode,
+                icon: const Icon(Icons.keyboard_rounded, color: AppColors.brandRed),
+                label: const Text('Type a Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), side: const BorderSide(color: AppColors.border)),
               ),
             ],
-          ),
-          const SizedBox(height: 28),
-
-          // High Visibility Scan Trigger
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'EVENT TICKET / PASS VERIFICATION',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.8,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
-                  label: const Text(
-                    'SCAN GUEST QR TICKET',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryGold,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const QrScannerScreen(),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 14),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.pin_rounded, size: 20),
-                  label: const Text(
-                    'ENTER PASS CODE (PIN)',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.border, width: 1.2),
-                    minimumSize: const Size(double.infinity, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => _handleManualCodeEntry(context),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 1: CHECKED-IN GUESTS ---
-  Widget _buildCheckedInTab(EventService service, EventModel activeEvent) {
-    final checkedIn = service.invitations
-        .where((i) => i.eventId == activeEvent.id && i.isCheckedIn)
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          Text(
-            'ADMITTED GUESTS (${checkedIn.length})',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: checkedIn.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No guests checked in yet.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: checkedIn.length,
-                    itemBuilder: (context, index) {
-                      final guest = checkedIn[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.check_circle_rounded,
-                            color: AppColors.success,
-                            size: 22,
-                          ),
-                          title: Text(
-                            guest.guestName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                          subtitle: Text(
-                            '${guest.tableAssignment} • ${guest.category} (Party of ${guest.guestsAllowed})',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          trailing: Text(
-                            guest.checkInTime ?? 'Admitted',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.success,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 2: EXPECTED GUESTS ---
-  Widget _buildExpectedTab(EventService service, EventModel activeEvent) {
-    final expected = service.invitations
-        .where((i) => i.eventId == activeEvent.id && !i.isCheckedIn)
-        .where((i) {
-          final q = _searchQuery.toLowerCase();
-          return i.guestName.toLowerCase().contains(q) ||
-              i.tokenCode.toLowerCase().contains(q);
-        })
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _searchController,
-            hintText: 'Search expected guest name or code...',
-            onChanged: (v) => setState(() => _searchQuery = v),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'EXPECTED GUEST ROSTER (${expected.length})',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: expected.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No matching expected guests.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: expected.length,
-                    itemBuilder: (context, index) {
-                      final guest = expected[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: AppColors.primaryGold.withValues(
-                              alpha: 0.12,
-                            ),
-                            child: Text(
-                              guest.guestName[0],
-                              style: const TextStyle(
-                                color: AppColors.primaryGold,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          title: Text(
-                            guest.guestName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                          subtitle: Text(
-                            '${guest.tableAssignment} • PIN: ${guest.tokenCode}',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          trailing: ElevatedButton(
-                            onPressed: () {
-                              service.checkInGuestManual(guest.tokenCode);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Admitted ${guest.guestName}!'),
-                                  behavior: SnackBarBehavior.floating,
-                                  backgroundColor: AppColors.success,
-                                ),
-                              );
-                            },
-                            style: ElevatedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              minimumSize: const Size(0, 32),
-                            ),
-                            child: const Text(
-                              'Admit',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 3: GATE LOG STREAM ---
-  Widget _buildLogStreamTab(EventService service, EventModel activeEvent) {
-    final checkedIn = service.invitations
-        .where((i) => i.eventId == activeEvent.id && i.isCheckedIn)
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          const Text(
-            'Live Verification Log Stream',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Real-time gate verification events.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: checkedIn.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No gate logs recorded yet.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: checkedIn.length,
-                    itemBuilder: (context, index) {
-                      final g = checkedIn[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.verified_user_rounded,
-                            color: AppColors.success,
-                            size: 20,
-                          ),
-                          title: Text(
-                            'Admitted: ${g.guestName}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          subtitle: Text(
-                            'Terminal 1 • Table: ${g.tableAssignment}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          trailing: Text(
-                            g.checkInTime ?? 'Verified',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
+          ],
         ],
       ),
     );
@@ -538,79 +174,71 @@ class _EventSecurityDashboardScreenState
 
   @override
   Widget build(BuildContext context) {
-    final eventService = EventService.instance;
-
-    final titles = [
-      'Event Gate Terminal',
-      'Admitted Guests',
-      'Expected Roster',
-      'Gate Audit Trail',
-    ];
-
+    const titles = ['Event Door', 'Guest List', 'Door Log', 'My Profile'];
+    final event = _dashboard?.event;
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
         centerTitle: true,
-        actions: [
-          const NotificationBellButton(),
-          const AccountSwitchAppBarButton(),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-            onPressed: () {
-              signOut(context);
-            },
-          ),
-        ],
+        actions: const [NotificationBellButton(), AccountSwitchAppBarButton()],
       ),
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: eventService,
-          builder: (context, child) {
-            final activeEvent = eventService.activeEvent;
-            final checkedIn = activeEvent.checkedInCount;
-            final expected = activeEvent.totalCapacity - checkedIn;
-
-            return IndexedStack(
-              index: _currentIndex,
-              children: [
-                _buildTerminalTab(
-                  eventService,
-                  activeEvent,
-                  checkedIn,
-                  expected,
-                ),
-                _buildCheckedInTab(eventService, activeEvent),
-                _buildExpectedTab(eventService, activeEvent),
-                _buildLogStreamTab(eventService, activeEvent),
-              ],
-            );
-          },
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [
+            _buildDoorTab(event),
+            event == null
+                ? _noEvent()
+                : Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                        child: TextField(
+                          decoration: const InputDecoration(hintText: 'Search guest, phone, table or code', prefixIcon: Icon(Icons.search_rounded)),
+                          onChanged: (v) {
+                            _debounce?.cancel();
+                            _debounce = Timer(const Duration(milliseconds: 400), () {
+                              if (mounted) setState(() => _search = v.trim());
+                            });
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: PagedList<Invitation>(
+                          reloadKey: '$_search|$_version|${event.id}',
+                          load: (page) => EventApi.instance.invitations(event.id, search: _search.isEmpty ? null : _search, page: page),
+                          empty: const EmptyState(icon: Icons.mail_outline_rounded, title: 'No guests found'),
+                          itemBuilder: (context, invitation) => InvitationTile(
+                            invitation: invitation,
+                            onTap: () => showInvitationSheet(context, invitation),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+            event == null
+                ? _noEvent()
+                : PagedList<DoorLogEntry>(
+                    reloadKey: '$_version|${event.id}',
+                    load: (page) => EventApi.instance.doorLogs(event.id, page: page),
+                    empty: const EmptyState(icon: Icons.door_front_door_outlined, title: 'Nobody at the door yet'),
+                    itemBuilder: (context, log) => DoorLogTile(log: log),
+                  ),
+            const ProfileTab(),
+          ],
         ),
       ),
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) {
+          if (index != _currentIndex) _changed();
+          setState(() => _currentIndex = index);
+        },
         items: const [
-          PasspointNavItem(
-            icon: Icons.qr_code_scanner_outlined,
-            activeIcon: Icons.qr_code_scanner_rounded,
-            label: 'Scanner',
-          ),
-          PasspointNavItem(
-            icon: Icons.check_circle_outline_rounded,
-            activeIcon: Icons.check_circle_rounded,
-            label: 'Admitted',
-          ),
-          PasspointNavItem(
-            icon: Icons.people_outline_rounded,
-            activeIcon: Icons.people_rounded,
-            label: 'Expected',
-          ),
-          PasspointNavItem(
-            icon: Icons.history_edu_outlined,
-            activeIcon: Icons.history_edu_rounded,
-            label: 'Audit Log',
-          ),
+          PasspointNavItem(icon: Icons.qr_code_scanner_outlined, activeIcon: Icons.qr_code_scanner_rounded, label: 'Door'),
+          PasspointNavItem(icon: Icons.groups_outlined, activeIcon: Icons.groups_rounded, label: 'Guests'),
+          PasspointNavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Log'),
+          PasspointNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
         ],
       ),
     );

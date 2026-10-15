@@ -1,1133 +1,417 @@
-import 'dart:math';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../notifications/notification_bell_button.dart';
-import '../../auth/auth_flow.dart';
+import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/code_scanner_screen.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../scanner/screens/qr_scanner_screen.dart';
-import '../models/event_models.dart';
-import 'create_event_screen.dart';
+import '../../auth/auth_flow.dart';
+import '../../auth/forgot_password_screen.dart';
+import '../../notifications/notification_bell_button.dart';
+import '../../profile/widgets/profile_tab.dart';
+import '../data/event_api.dart';
+import '../data/event_models.dart';
+import '../widgets/event_ui.dart';
+import '../widgets/invitation_form_sheet.dart';
+import 'event_detail_screen.dart';
+import 'event_form_screen.dart';
 
+/// The event organiser's console: the next event at a glance, every event,
+/// the door security team (approvals, which event and door each works),
+/// and settings.
 class EventOrganizerDashboardScreen extends StatefulWidget {
-  final int initialIndex;
-
-  const EventOrganizerDashboardScreen({super.key, this.initialIndex = 0});
+  const EventOrganizerDashboardScreen({super.key});
 
   @override
-  State<EventOrganizerDashboardScreen> createState() =>
-      _EventOrganizerDashboardScreenState();
+  State<EventOrganizerDashboardScreen> createState() => _EventOrganizerDashboardScreenState();
 }
 
-/// Only active organisations reach this dashboard: PassPoint refuses the others at sign-in.
-const bool _organizationActive = true;
+class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardScreen> {
+  static const _eventFilters = {'Active': 'active', 'Completed': 'completed', 'Cancelled': 'cancelled', 'All': null};
 
-class _EventOrganizerDashboardScreenState
-    extends State<EventOrganizerDashboardScreen> {
-  late int _currentIndex;
-
-  // Guest List filter state
-  final _guestSearchController = TextEditingController();
-  String _guestSearchQuery = '';
-  String _selectedCategoryFilter = 'All';
-
-  // New Invite form state
-  final _inviteFormKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _tableController = TextEditingController(text: 'Table 1');
-  String _selectedCategory = 'Regular';
-  int _guestsAllowed = 1;
-  bool _isCreatingInvite = false;
-
-  final List<String> _categories = ['Regular', 'VIP', 'VVIP', 'Vendor'];
+  int _currentIndex = 0;
+  int _version = 0;
+  EventDashboard? _dashboard;
+  Object? _dashboardError;
+  String _eventFilter = 'Active';
+  String _eventSearch = '';
+  Timer? _debounce;
+  final Set<int> _deciding = {};
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _loadDashboard();
   }
 
   @override
   void dispose() {
-    _guestSearchController.dispose();
-    _nameController.dispose();
-    _phoneController.dispose();
-    _emailController.dispose();
-    _tableController.dispose();
+    _debounce?.cancel();
     super.dispose();
   }
 
-  void _showActivationGatedDialog(BuildContext context, String eventTitle) {
-    showDialog(
+  Future<void> _loadDashboard() async {
+    try {
+      final dashboard = await EventApi.instance.dashboard();
+      if (mounted) {
+        setState(() {
+          _dashboard = dashboard;
+          _dashboardError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _dashboardError = error);
+    }
+  }
+
+  void _changed() {
+    setState(() => _version++);
+    _loadDashboard();
+  }
+
+  Future<void> _openEvent(int id) async {
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => EventDetailScreen(eventId: id)));
+    if (changed == true) _changed();
+  }
+
+  Future<void> _newEvent() async {
+    final created = await Navigator.push<PlannedEvent>(context, MaterialPageRoute(builder: (_) => const EventFormScreen()));
+    if (created != null) {
+      _changed();
+      await _openEvent(created.id);
+    }
+  }
+
+  Future<void> _scanFor(PlannedEvent event) async {
+    final code = await scanCode(context, title: 'Scan Invitation');
+    if (code == null || !mounted) return;
+    if (await runDoorCheck(context, code, eventId: event.id)) _changed();
+  }
+
+  Future<void> _inviteTo(PlannedEvent event) async {
+    await showInvitationFormSheet(
+      context,
+      eventId: event.id,
+      onCreated: (invitation) async {
+        _changed();
+        await showInvitationSheet(context, invitation, manage: true);
+      },
+    );
+  }
+
+  /// Lets the organiser pick one of their active events.
+  Future<PlannedEvent?> _pickEvent(String title) async {
+    final events = (await EventApi.instance.events(status: 'active')).items;
+    if (!mounted) return null;
+    if (events.isEmpty) {
+      showErrorSnack(context, 'Create an event first.');
+      return null;
+    }
+    return showModalBottomSheet<PlannedEvent>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
-            Icon(Icons.shield_outlined, color: AppColors.pending, size: 24),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Super Admin Activation Required',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Your Event Organizer account is awaiting review and activation by the Super Admin.\n\nIssuing invitations and admitting attendees for "$eventTitle" remain locked until this event is officially activated in the Super Admin oversight portal.',
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandRed,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Understood'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPendingActivationBanner({required String entityName}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.pending.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppColors.pending.withValues(alpha: 0.4),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: AppColors.pending,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Event Pending Super Admin Activation',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13.5,
-                    color: AppColors.pending,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '$entityName is awaiting activation from the Super Admin. Guest invitations and attendee admissions are gated until activated.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _createInvitationFromTab(EventModel activeEvent) {
-    if (!_organizationActive) {
-      _showActivationGatedDialog(context, activeEvent.title);
-      return;
-    }
-    if (_inviteFormKey.currentState!.validate()) {
-      setState(() => _isCreatingInvite = true);
-
-      Future.delayed(const Duration(milliseconds: 600), () {
-        if (mounted) {
-          setState(() => _isCreatingInvite = false);
-
-          final token = 'EVT${Random().nextInt(900) + 100}';
-          final newInvite = EventGuestInvitationModel(
-            id: 'inv_${DateTime.now().millisecondsSinceEpoch}',
-            eventId: activeEvent.id,
-            guestName: _nameController.text.trim(),
-            phone: _phoneController.text.trim(),
-            email: _emailController.text.trim(),
-            guestsAllowed: _guestsAllowed,
-            tableAssignment: _tableController.text.trim(),
-            category: _selectedCategory,
-            tokenCode: token,
-            isCheckedIn: false,
-            qrData: 'PASSPOINT-EVENT-$token',
-          );
-
-          EventService.instance.createInvitation(newInvite);
-          _nameController.clear();
-          _phoneController.clear();
-          _emailController.clear();
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Invitation generated for ${newInvite.guestName}! PIN: $token',
-              ),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.success,
-            ),
-          );
-
-          setState(() => _currentIndex = 1);
-        }
-      });
-    }
-  }
-
-  // --- TAB 0: OVERVIEW ---
-  Widget _buildOverviewTab(
-    EventService service,
-    EventModel activeEvent,
-    int totalCapacity,
-    int checkedIn,
-    int remaining,
-  ) {
-    final invitations = service.invitations
-        .where((i) => i.eventId == activeEvent.id)
-        .toList();
-    final checkedInGuests = invitations.where((i) => i.isCheckedIn).toList();
-    final progress = totalCapacity > 0
-        ? (checkedIn / totalCapacity).clamp(0.0, 1.0)
-        : 0.0;
-
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-
-          if (!_organizationActive)
-            _buildPendingActivationBanner(entityName: activeEvent.title),
-
-          // Event Switcher Card
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border, width: 0.9),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: AppColors.success,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text(
-                          'EVENT LIVE',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.success,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandRed,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'Organizer',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        activeEvent.title,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: DropdownButton<String>(
-                        value: activeEvent.id,
-                        isDense: true,
-                        underline: const SizedBox(),
-                        dropdownColor: AppColors.surfaceElevated,
-                        icon: const Icon(
-                          Icons.arrow_drop_down,
-                          color: AppColors.textSecondary,
-                        ),
-                        items: service.events.map((e) {
-                          return DropdownMenuItem(
-                            value: e.id,
-                            child: Text(
-                              e.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                                color: AppColors.textPrimary,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (id) {
-                          if (id != null) service.setActiveEvent(id);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.calendar_month_rounded,
-                      size: 14,
-                      color: AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      activeEvent.date,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    const Icon(
-                      Icons.location_on_rounded,
-                      size: 14,
-                      color: AppColors.brandRed,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        activeEvent.venue,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Check-in Progress Bar
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    backgroundColor: AppColors.background,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.brandRed,
-                    ),
-                    minHeight: 8,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '${(progress * 100).toInt()}% Admitted',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.brandRed,
-                      ),
-                    ),
-                    Text(
-                      '$checkedIn of $totalCapacity Capacity',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // 4 Metric Counters (Overflow-proof 2x2 rows of reusable StatsCards)
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Total Capacity',
-                  value: '$totalCapacity',
-                  trendText: 'Invited',
-                  onTap: () => setState(() => _currentIndex = 1),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatsCard(
-                  label: 'Checked In',
-                  value: '$checkedIn',
-                  valueColor: AppColors.success,
-                  trendText: 'Admitted',
-                  trendColor: AppColors.success,
-                  onTap: () => setState(() => _currentIndex = 1),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: StatsCard(
-                  label: 'Remaining',
-                  value: '$remaining',
-                  trendText: 'Expected',
-                  trendColor: AppColors.neutral,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: StatsCard(
-                  label: 'Security Team',
-                  value: '8',
-                  trendText: 'Gates Live',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Fast Actions
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.person_add_rounded, size: 18),
-                  label: const Text(
-                    'New Invite',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(0, 42),
-                  ),
-                  onPressed: () => setState(() => _currentIndex = 2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                  label: const Text(
-                    'Open Scanner',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 42),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const QrScannerScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-
-          // Real-time Guest Stream (Matching Image 3 Mockup)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'LIVE GUEST CHECK-IN STREAM',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _currentIndex = 1),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'View All',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.brandRed,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          if (checkedInGuests.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Center(
-                child: Text(
-                  'No guests checked in yet.',
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-                ),
-              ),
-            )
-          else
-            ...checkedInGuests.take(3).map((g) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border, width: 0.9),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      margin: const EdgeInsets.only(right: 12),
-                      decoration: const BoxDecoration(
-                        color: AppColors.success,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            g.guestName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${g.tableAssignment} • ${g.category} (Plus ${g.guestsAllowed - 1})',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      g.checkInTime ?? 'Admitted',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.success,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 1: GUEST LIST ---
-  Widget _buildGuestListTab(EventService service, EventModel activeEvent) {
-    final invitations = service.invitations
-        .where((i) => i.eventId == activeEvent.id)
-        .where((i) {
-          final q = _guestSearchQuery.toLowerCase();
-          final matches =
-              i.guestName.toLowerCase().contains(q) ||
-              i.tokenCode.toLowerCase().contains(q) ||
-              i.tableAssignment.toLowerCase().contains(q);
-          if (!matches) {
-            return false;
-          }
-
-          if (_selectedCategoryFilter == 'VIP' &&
-              i.category != 'VIP' &&
-              i.category != 'VVIP') {
-            return false;
-          }
-          if (_selectedCategoryFilter == 'Regular' && i.category != 'Regular') {
-            return false;
-          }
-          if (_selectedCategoryFilter == 'Checked In' && !i.isCheckedIn) {
-            return false;
-          }
-          if (_selectedCategoryFilter == 'Pending' && i.isCheckedIn) {
-            return false;
-          }
-
-          return true;
-        })
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 16),
-          ModernSearchBar(
-            controller: _guestSearchController,
-            hintText: 'Search guest, table, PIN...',
-            onChanged: (v) => setState(() => _guestSearchQuery = v),
-            filterChips: const [
-              'All',
-              'VIP',
-              'Regular',
-              'Checked In',
-              'Pending',
-            ],
-            selectedFilter: _selectedCategoryFilter,
-            onFilterSelected: (c) =>
-                setState(() => _selectedCategoryFilter = c),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'SHOWING ${invitations.length} GUESTS',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Add Guest', style: TextStyle(fontSize: 12)),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: const Size(0, 32),
-                ),
-                onPressed: () => setState(() => _currentIndex = 2),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: invitations.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No guests found matching filters.',
-                      style: TextStyle(color: AppColors.textMuted),
-                    ),
-                  )
-                : ListView.builder(
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: invitations.length,
-                    itemBuilder: (context, index) {
-                      final guest = invitations[index];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14.0),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                backgroundColor: guest.isCheckedIn
-                                    ? AppColors.success.withValues(alpha: 0.12)
-                                    : AppColors.primaryGold.withValues(
-                                        alpha: 0.12,
-                                      ),
-                                child: Icon(
-                                  guest.isCheckedIn
-                                      ? Icons.check_circle_rounded
-                                      : Icons.person_rounded,
-                                  color: guest.isCheckedIn
-                                      ? AppColors.success
-                                      : AppColors.primaryGold,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Text(
-                                          guest.guestName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.background,
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            guest.category,
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.primaryGold,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${guest.tableAssignment} • Party of ${guest.guestsAllowed}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'PIN: ${guest.tokenCode}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.neutral,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (!guest.isCheckedIn)
-                                ElevatedButton(
-                                  onPressed: () {
-                                    if (!_organizationActive) {
-                                      _showActivationGatedDialog(context, activeEvent.title);
-                                      return;
-                                    }
-                                    service.checkInGuestManual(guest.tokenCode);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Checked in ${guest.guestName}!',
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                        backgroundColor: AppColors.success,
-                                      ),
-                                    );
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: const Size(0, 30),
-                                  ),
-                                  child: const Text(
-                                    'Check In',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                )
-                              else
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.success.withValues(
-                                      alpha: 0.1,
-                                    ),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'Admitted',
-                                    style: TextStyle(
-                                      color: AppColors.success,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 2: CREATE INVITATION ---
-  Widget _buildNewInviteTab(EventModel activeEvent) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Form(
-        key: _inviteFormKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
           children: [
-            const SizedBox(height: 16),
-
-            if (!_organizationActive)
-              _buildPendingActivationBanner(entityName: activeEvent.title),
-
-            const Text(
-              'Issue Guest Invitation',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+            Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
+            for (final event in events)
+              ListTile(
+                leading: Icon(eventTypeIcon(event.type), color: AppColors.brandRed),
+                title: Text(event.title),
+                subtitle: Text(formatEventDate(event.startsAt)),
+                onTap: () => Navigator.pop(context, event),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Generating guest pass for: ${activeEvent.title}',
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTextField(
-                    labelText: 'Guest Full Name',
-                    hintText: 'e.g. Chief Raymond Dokpesi',
-                    controller: _nameController,
-                    prefixIcon: Icons.person_outline_rounded,
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Enter guest name'
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    labelText: 'Phone Number',
-                    hintText: '+234 800 000 0000',
-                    controller: _phoneController,
-                    keyboardType: TextInputType.phone,
-                    prefixIcon: Icons.phone_outlined,
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Enter phone number'
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    labelText: 'Email Address (Optional)',
-                    hintText: 'guest@example.com',
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    prefixIcon: Icons.email_outlined,
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _selectedCategory,
-                          decoration: const InputDecoration(
-                            labelText: 'Category',
-                          ),
-                          items: _categories
-                              .map(
-                                (c) =>
-                                    DropdownMenuItem(value: c, child: Text(c)),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() => _selectedCategory = v);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: AppTextField(
-                          labelText: 'Table / Seat',
-                          hintText: 'Table 5',
-                          controller: _tableController,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const Text(
-                        'Total Admitted (Plus-Ones):',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(Icons.remove_circle_outline_rounded),
-                        onPressed: _guestsAllowed > 1
-                            ? () => setState(() => _guestsAllowed--)
-                            : null,
-                      ),
-                      Text(
-                        '$_guestsAllowed',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.add_circle_outline_rounded,
-                          color: AppColors.primaryGold,
-                        ),
-                        onPressed: () => setState(() => _guestsAllowed++),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  AppButton(
-                    text: 'Generate Invitation Pass',
-                    icon: Icons.send_rounded,
-                    isLoading: _isCreatingInvite,
-                    onPressed: () => _createInvitationFromTab(activeEvent),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  // --- TAB 3: EVENTS & SETTINGS ---
-  Widget _buildEventsSettingsTab(EventService service) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  // --- Overview ----------------------------------------------------------------
+
+  Widget _buildOverviewTab() {
+    final dashboard = _dashboard;
+    final focus = dashboard?.event;
+    final organiser = AccountService.instance.activeMembership?.organization.name ?? 'Your events';
+    String n(int Function(EventDashboard) of) => dashboard == null ? '–' : '${of(dashboard)}';
+    return RefreshIndicator(
+      color: AppColors.brandRed,
+      onRefresh: _loadDashboard,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
+          Text(organiser, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const Text('Event organiser', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Managed Events',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text(
-                  'New Event',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: const Size(0, 32),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const CreateEventScreen(),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          ...service.events.map((e) {
-            final isCurrent = e.id == service.activeEvent.id;
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(
-                  color: isCurrent ? AppColors.primaryGold : AppColors.border,
-                  width: isCurrent ? 1.5 : 0.8,
-                ),
-              ),
+          if ((dashboard?.pendingApprovals ?? 0) > 0) ...[
+            Material(
+              color: AppColors.pending.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
               child: ListTile(
-                leading: Icon(
-                  Icons.event_rounded,
-                  color: isCurrent ? AppColors.primaryGold : AppColors.neutral,
-                ),
-                title: Text(
-                  e.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                subtitle: Text(
-                  '${e.date} • ${e.venue}',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                trailing: isCurrent
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryGold.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          'Active',
-                          style: TextStyle(
-                            color: AppColors.primaryGold,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      )
-                    : TextButton(
-                        onPressed: () => service.setActiveEvent(e.id),
-                        child: const Text(
-                          'Select',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
+                onTap: () => setState(() => _currentIndex = 2),
+                leading: const Icon(Icons.how_to_reg_rounded, color: AppColors.pending),
+                title: Text('${dashboard!.pendingApprovals} officer(s) waiting for approval',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.pending)),
+                trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.pending),
               ),
-            );
-          }),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (dashboard == null && _dashboardError != null)
+            EmptyState.error(_dashboardError!, onRetry: _loadDashboard)
+          else ...[
+            Row(
+              children: [
+                Expanded(child: StatsCard(label: 'Upcoming', value: n((d) => d.upcomingEvents), subtext: 'Events ahead', onTap: () => setState(() => _currentIndex = 1))),
+                const SizedBox(width: 10),
+                Expanded(child: StatsCard(label: 'All Events', value: n((d) => d.totalEvents), subtext: dashboard == null ? null : '${dashboard.activeEvents} active')),
+                const SizedBox(width: 10),
+                Expanded(child: StatsCard(label: 'Security', value: n((d) => d.securityTeam), subtext: 'Door team', onTap: () => setState(() => _currentIndex = 2))),
+              ],
+            ),
+            const SizedBox(height: 22),
+            SectionLabel(focus == null ? 'YOUR NEXT EVENT' : (focus.startsAt.isAfter(DateTime.now()) ? 'YOUR NEXT EVENT' : 'LATEST EVENT')),
+            if (focus == null)
+              EmptyState(
+                icon: Icons.event_available_rounded,
+                title: 'No events yet',
+                message: 'Create your first event, then invite guests and add your door team.',
+                actionLabel: 'Create Event',
+                onAction: _newEvent,
+              )
+            else ...[
+              EventCard(event: focus, onTap: () => _openEvent(focus.id)),
+              if (focus.securityAssigned != null)
+                Text('${focus.securityAssigned} security officer(s) on this event',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              if (focus.isActive) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _inviteTo(focus),
+                        icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                        label: const Text('Invite Guest'),
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.brandRed, foregroundColor: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _scanFor(focus),
+                        icon: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.brandRed),
+                        label: const Text('Door Check-in', style: TextStyle(color: AppColors.textPrimary)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+            const SizedBox(height: 16),
+            AppButton(text: 'Create a New Event', icon: Icons.add_rounded, isSecondary: true, onPressed: _newEvent),
+          ],
+        ],
+      ),
+    );
+  }
 
-          const SizedBox(height: 24),
-          AppButton(
-            text: 'Sign Out Organizer Portal',
-            isSecondary: true,
-            icon: Icons.logout_rounded,
-            onPressed: () {
-              signOut(context);
+  // --- Events ------------------------------------------------------------------
+
+  Widget _buildEventsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: TextField(
+            decoration: const InputDecoration(hintText: 'Search events by name or venue', prefixIcon: Icon(Icons.search_rounded)),
+            onChanged: (v) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 400), () {
+                if (mounted) setState(() => _eventSearch = v.trim());
+              });
             },
           ),
-          const SizedBox(height: 24),
-        ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: FilterChips(labels: _eventFilters.keys.toList(), selected: _eventFilter, onSelected: (f) => setState(() => _eventFilter = f)),
+        ),
+        Expanded(
+          child: PagedList<PlannedEvent>(
+            reloadKey: '$_eventFilter|$_eventSearch|$_version',
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 90),
+            load: (page) => EventApi.instance.events(
+              status: _eventFilters[_eventFilter],
+              search: _eventSearch.isEmpty ? null : _eventSearch,
+              page: page,
+            ),
+            empty: EmptyState(icon: Icons.event_note_rounded, title: 'No events here', actionLabel: 'Create Event', onAction: _newEvent),
+            itemBuilder: (context, event) => EventCard(event: event, onTap: () => _openEvent(event.id)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Team --------------------------------------------------------------------
+
+  Future<void> _review(EventOfficer officer, String status) async {
+    if (status != 'active' &&
+        !await confirmAction(
+          context,
+          title: status == 'rejected' ? 'Reject ${officer.fullName}?' : 'Suspend ${officer.fullName}?',
+          message: status == 'rejected' ? 'They are told and cannot work your events.' : 'They cannot use the door until you activate them.',
+          confirmLabel: status == 'rejected' ? 'Reject' : 'Suspend',
+        )) {
+      return;
+    }
+    setState(() => _deciding.add(officer.id));
+    try {
+      await EventApi.instance.reviewOfficer(officer.id, status);
+      if (!mounted) return;
+      showSuccessSnack(context, status == 'active' ? '${officer.fullName} can now work the door.' : 'Done.');
+      _changed();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _deciding.remove(officer.id));
+    }
+  }
+
+  Future<void> _officerActions(EventOfficer officer) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: CircleAvatar(child: Text(officer.initials)),
+              title: Text(officer.fullName, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text([officer.email, ?officer.phone].join(' • ')),
+            ),
+            const Divider(color: AppColors.border),
+            ListTile(leading: const Icon(Icons.event_rounded), title: const Text('Move to another event'), onTap: () => Navigator.pop(context, 'event')),
+            ListTile(leading: const Icon(Icons.door_front_door_outlined), title: const Text('Set their door'), onTap: () => Navigator.pop(context, 'gate')),
+            if (officer.status == 'active')
+              ListTile(
+                leading: const Icon(Icons.pause_circle_outline_rounded, color: AppColors.error),
+                title: const Text('Suspend', style: TextStyle(color: AppColors.error)),
+                onTap: () => Navigator.pop(context, 'suspend'),
+              )
+            else
+              ListTile(leading: const Icon(Icons.check_circle_outline_rounded, color: AppColors.success), title: const Text('Activate'), onTap: () => Navigator.pop(context, 'activate')),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    try {
+      switch (action) {
+        case 'event':
+          final event = await _pickEvent('Which event should ${officer.fullName} work?');
+          if (event == null) return;
+          await EventApi.instance.postOfficer(officer.id, eventId: event.id);
+          if (mounted) showSuccessSnack(context, '${officer.fullName} now works ${event.title}. They are notified.');
+          _changed();
+        case 'gate':
+          final controller = TextEditingController(text: officer.assignedGate ?? '');
+          final gate = await showDialog<String>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Which door?'),
+              content: TextField(controller: controller, decoration: const InputDecoration(hintText: 'e.g. Main Entrance')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                ElevatedButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Save')),
+              ],
+            ),
+          );
+          if (gate == null) return;
+          await EventApi.instance.postOfficer(officer.id, gate: gate);
+          if (mounted) showSuccessSnack(context, 'Door updated.');
+          _changed();
+        case 'suspend':
+          await _review(officer, 'suspended');
+        case 'activate':
+          await _review(officer, 'active');
+      }
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    }
+  }
+
+  Future<void> _addOfficer() async {
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => const _AddOfficerSheet(),
+    );
+    if (created == true) _changed();
+  }
+
+  Widget _officerTile(EventOfficer officer, {Widget? trailing}) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        onTap: officer.status == 'pending' ? null : () => _officerActions(officer),
+        leading: CircleAvatar(
+          backgroundColor: AppColors.brandRed.withValues(alpha: 0.13),
+          child: Text(officer.initials, style: const TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold)),
+        ),
+        title: Text(officer.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(
+          [officer.eventTitle ?? 'No event', officer.assignedGate ?? 'No door set', '${officer.checkIns} check-ins'].join(' • '),
+          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        trailing: trailing ??
+            Pill(officer.status[0].toUpperCase() + officer.status.substring(1),
+                officer.status == 'active' ? AppColors.success : (officer.status == 'pending' ? AppColors.pending : AppColors.error)),
+      ),
+    );
+  }
+
+  Widget _buildTeamTab() {
+    return PagedList<EventOfficer>(
+      reloadKey: _version,
+      load: (page) => EventApi.instance.officers(page: page),
+      header: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: AppButton(text: 'Add a Door Officer', icon: Icons.add_moderator_rounded, onPressed: _addOfficer),
+      ),
+      empty: const EmptyState(
+        icon: Icons.shield_outlined,
+        title: 'No door team yet',
+        message: 'Officers who sign up for your events, or that you add, appear here.',
+      ),
+      itemBuilder: (context, officer) => _officerTile(
+        officer,
+        trailing: officer.status != 'pending'
+            ? null
+            : _deciding.contains(officer.id)
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brandRed))
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(icon: const Icon(Icons.close_rounded, color: AppColors.error), onPressed: () => _review(officer, 'rejected')),
+                      IconButton(icon: const Icon(Icons.check_circle_rounded, color: AppColors.success), onPressed: () => _review(officer, 'active')),
+                    ],
+                  ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final eventService = EventService.instance;
-
-    final titles = [
-      'Event Command Center',
-      'Guest Roster',
-      'New Invitation',
-      'Events & Settings',
-    ];
-
+    const titles = ['Organiser', 'My Events', 'Door Team', 'Settings'];
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
@@ -1135,66 +419,172 @@ class _EventOrganizerDashboardScreenState
         actions: [
           const NotificationBellButton(),
           const AccountSwitchAppBarButton(),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: AppColors.error),
-            onPressed: () {
-              signOut(context);
-            },
-          ),
+          IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded, color: AppColors.error), onPressed: () => signOut(context)),
         ],
       ),
+      floatingActionButton: _currentIndex == 1
+          ? FloatingActionButton.extended(
+              onPressed: _newEvent,
+              backgroundColor: AppColors.brandRed,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('New Event'),
+            )
+          : null,
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([eventService]),
-          builder: (context, child) {
-            final activeEvent = eventService.activeEvent;
-            final totalCapacity = activeEvent.totalCapacity;
-            final checkedIn = activeEvent.checkedInCount;
-            final remaining = totalCapacity - checkedIn;
-
-            return IndexedStack(
-              index: _currentIndex,
-              children: [
-                _buildOverviewTab(
-                  eventService,
-                  activeEvent,
-                  totalCapacity,
-                  checkedIn,
-                  remaining,
-                ),
-                _buildGuestListTab(eventService, activeEvent),
-                _buildNewInviteTab(activeEvent),
-                _buildEventsSettingsTab(eventService),
-              ],
-            );
-          },
+        child: IndexedStack(
+          index: _currentIndex,
+          children: [_buildOverviewTab(), _buildEventsTab(), _buildTeamTab(), const ProfileTab()],
         ),
       ),
       bottomNavigationBar: PasspointBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
+        onTap: (index) {
+          if (index != _currentIndex) _changed();
+          setState(() => _currentIndex = index);
+        },
+        items: [
+          const PasspointNavItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded, label: 'Overview'),
+          const PasspointNavItem(icon: Icons.event_note_outlined, activeIcon: Icons.event_note_rounded, label: 'Events'),
           PasspointNavItem(
-            icon: Icons.dashboard_outlined,
-            activeIcon: Icons.dashboard_rounded,
-            label: 'Overview',
+            icon: Icons.shield_outlined,
+            activeIcon: Icons.shield_rounded,
+            label: 'Team',
+            badgeCount: (_dashboard?.pendingApprovals ?? 0) > 0 ? _dashboard!.pendingApprovals : null,
           ),
-          PasspointNavItem(
-            icon: Icons.people_outline_rounded,
-            activeIcon: Icons.people_rounded,
-            label: 'Guests',
-          ),
-          PasspointNavItem(
-            icon: Icons.add_circle_outline_rounded,
-            activeIcon: Icons.add_circle_rounded,
-            label: 'New Invite',
-          ),
-          PasspointNavItem(
-            icon: Icons.tune_rounded,
-            activeIcon: Icons.settings_rounded,
-            label: 'Events/Setup',
-          ),
+          const PasspointNavItem(icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings'),
         ],
+      ),
+    );
+  }
+}
+
+/// The organiser adds a door officer for one of their events, with a
+/// starting password. They choose their own at first sign-in.
+class _AddOfficerSheet extends StatefulWidget {
+  const _AddOfficerSheet();
+
+  @override
+  State<_AddOfficerSheet> createState() => _AddOfficerSheetState();
+}
+
+class _AddOfficerSheetState extends State<_AddOfficerSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _gateController = TextEditingController();
+  int? _eventId;
+  List<PlannedEvent>? _events;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    EventApi.instance.events(status: 'active').then((page) {
+      if (mounted) setState(() => _events = page.items);
+    }).catchError((Object error) {
+      if (mounted) showErrorSnack(context, error);
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_nameController, _emailController, _phoneController, _passwordController, _gateController]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final phone = _phoneController.text.trim();
+    try {
+      await EventApi.instance.createOfficer({
+        'fullName': _nameController.text.trim(),
+        'email': _emailController.text.trim(),
+        if (phone.isNotEmpty) 'phone': phone,
+        'password': _passwordController.text,
+        'eventId': _eventId,
+        if (_gateController.text.trim().isNotEmpty) 'assignedGate': _gateController.text.trim(),
+      });
+      if (!mounted) return;
+      showSuccessSnack(context, '${_nameController.text.trim()} can now sign in. Give them the starting password.');
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final events = _events;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Add a Door Officer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              const Text('They are active at once and choose their own password at first sign-in.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              const SizedBox(height: 16),
+              AppTextField(
+                labelText: 'Full Name',
+                controller: _nameController,
+                prefixIcon: Icons.person_outline_rounded,
+                validator: (v) => (v ?? '').trim().length < 2 ? 'Enter their full name' : null,
+              ),
+              const SizedBox(height: 12),
+              AppTextField(
+                labelText: 'Email Address',
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                prefixIcon: Icons.alternate_email_rounded,
+                validator: (v) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch((v ?? '').trim()) ? null : 'Enter a valid email',
+              ),
+              const SizedBox(height: 12),
+              AppTextField(labelText: 'Phone (optional)', controller: _phoneController, keyboardType: TextInputType.phone, prefixIcon: Icons.phone_android_rounded),
+              const SizedBox(height: 12),
+              AppTextField(
+                labelText: 'Starting Password',
+                hintText: 'At least 8 characters',
+                controller: _passwordController,
+                isPassword: true,
+                prefixIcon: Icons.key_rounded,
+                validator: validateNewPassword,
+              ),
+              const SizedBox(height: 12),
+              if (events == null)
+                const Center(child: CircularProgressIndicator(color: AppColors.brandRed))
+              else if (events.isEmpty)
+                const Text('Create an event first.', style: TextStyle(color: AppColors.error))
+              else
+                DropdownButtonFormField<int>(
+                  initialValue: _eventId,
+                  isExpanded: true,
+                  dropdownColor: AppColors.surface,
+                  decoration: const InputDecoration(labelText: 'Event they work', prefixIcon: Icon(Icons.event_rounded, size: 20)),
+                  items: events.map((e) => DropdownMenuItem(value: e.id, child: Text(e.title))).toList(),
+                  onChanged: (value) => setState(() => _eventId = value),
+                  validator: (value) => value == null ? 'Select the event' : null,
+                ),
+              const SizedBox(height: 12),
+              AppTextField(labelText: 'Door (optional)', hintText: 'e.g. Main Entrance', controller: _gateController, prefixIcon: Icons.door_front_door_outlined),
+              const SizedBox(height: 20),
+              AppButton(text: 'Add Officer', isLoading: _saving, onPressed: _submit),
+            ],
+          ),
+        ),
       ),
     );
   }
