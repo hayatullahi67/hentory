@@ -225,7 +225,7 @@ class _EstateSecurityDashboardScreenState extends State<EstateSecurityDashboardS
                 children: [
                   Icon(Icons.qr_code_scanner_rounded, size: 52),
                   SizedBox(height: 10),
-                  Text('Scan Visitor QR', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  Text('Scan QR Code', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -234,7 +234,7 @@ class _EstateSecurityDashboardScreenState extends State<EstateSecurityDashboardS
           OutlinedButton.icon(
             onPressed: _typeCode,
             icon: const Icon(Icons.keyboard_rounded, color: AppColors.brandRed),
-            label: const Text('Type a Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+            label: const Text('Input Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
             style: OutlinedButton.styleFrom(
               side: const BorderSide(color: AppColors.border),
               minimumSize: const Size.fromHeight(52),

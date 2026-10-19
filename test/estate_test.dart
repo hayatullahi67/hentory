@@ -207,8 +207,8 @@ void main() {
       signInAs('estate_security');
       await tester.pumpWidget(app(const EstateSecurityDashboardScreen()));
       await tester.pump();
-      expect(find.text('Scan Visitor QR'), findsOneWidget);
-      expect(find.text('Type a Code'), findsOneWidget);
+      expect(find.text('Scan QR Code'), findsOneWidget);
+      expect(find.text('Input Code'), findsOneWidget);
       for (final tab in ['Terminal', 'Inside', 'Expected', 'Log', 'Profile']) {
         expect(find.text(tab), findsWidgets);
       }

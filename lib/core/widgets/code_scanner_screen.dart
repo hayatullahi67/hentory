@@ -4,7 +4,7 @@ import '../theme/app_colors.dart';
 
 /// Opens the camera and returns the first QR code it reads, or a code typed
 /// by hand. Returns null when the officer goes back without reading one.
-Future<String?> scanCode(BuildContext context, {String title = 'Scan Visitor QR'}) {
+Future<String?> scanCode(BuildContext context, {String title = 'Scan QR Code'}) {
   return Navigator.push<String>(context, MaterialPageRoute(builder: (_) => CodeScannerScreen(title: title)));
 }
 

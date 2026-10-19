@@ -162,7 +162,7 @@ class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScr
               OutlinedButton.icon(
                 onPressed: _typeCode,
                 icon: const Icon(Icons.keyboard_rounded, color: AppColors.brandRed),
-                label: const Text('Type a Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+                label: const Text('Input Code', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), side: const BorderSide(color: AppColors.border)),
               ),
             ],

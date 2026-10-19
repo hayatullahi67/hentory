@@ -234,7 +234,7 @@ void main() {
       await tester.pumpWidget(app(const SchoolSecurityDashboardScreen()));
       await tester.pump();
       expect(find.text('Scan Card or Pickup Pass'), findsOneWidget);
-      expect(find.text('Type a Code'), findsOneWidget);
+      expect(find.text('Input Code'), findsOneWidget);
     });
 
     testWidgets('the school admin has six tabs and quick actions', (tester) async {
