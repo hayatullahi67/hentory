@@ -312,7 +312,7 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
             empty: EmptyState(
               icon: Icons.qr_code_2_rounded,
               title: _search.isEmpty && _filter == 'All' ? 'No visitor codes yet' : 'No codes match',
-              message: _search.isEmpty && _filter == 'All' ? 'Tap "New Pass" to invite someone.' : 'Try another filter or search.',
+              message: _search.isEmpty && _filter == 'All' ? 'Tap "Create Pass" to invite someone.' : 'Try another filter or search.',
             ),
             itemBuilder: (context, pass) => PassTile(pass: pass, onTap: () => _openPass(pass)),
           ),
@@ -400,7 +400,7 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
         items: const [
           PasspointNavItem(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
           PasspointNavItem(icon: Icons.badge_outlined, activeIcon: Icons.badge_rounded, label: 'Passes'),
-          PasspointNavItem(icon: Icons.add_circle_outline_rounded, activeIcon: Icons.add_circle_rounded, label: 'New Pass'),
+          PasspointNavItem(icon: Icons.add_circle_outline_rounded, activeIcon: Icons.add_circle_rounded, label: 'Create Pass'),
           PasspointNavItem(icon: Icons.history_rounded, activeIcon: Icons.history_edu_rounded, label: 'Activity'),
           PasspointNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
         ],

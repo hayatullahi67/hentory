@@ -177,7 +177,7 @@ void main() {
       signInAs('resident');
       await tester.pumpWidget(app(const ResidentDashboardScreen()));
       await tester.pump();
-      for (final tab in ['Home', 'Passes', 'New Pass', 'Activity', 'Profile']) {
+      for (final tab in ['Home', 'Passes', 'Create Pass', 'Activity', 'Profile']) {
         expect(find.text(tab), findsWidgets);
       }
       expect(find.text('Expecting a Visitor?'), findsOneWidget);
@@ -188,7 +188,7 @@ void main() {
       signInAs('resident');
       await tester.pumpWidget(app(const Scaffold(body: IssuePassForm())));
       await tester.pump();
-      await tester.tap(find.text('Create Visitor Code'));
+      await tester.tap(find.text("Create Visitor's Code"));
       await tester.pump();
       expect(find.text("Enter the visitor's name"), findsOneWidget);
     });

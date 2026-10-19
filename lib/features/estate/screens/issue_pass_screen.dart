@@ -255,7 +255,7 @@ class _IssuePassFormState extends State<IssuePassForm> {
               onChanged: (value) => _validity = value,
             ),
             const SizedBox(height: 24),
-            AppButton(text: 'Create Visitor Code', icon: Icons.qr_code_rounded, isLoading: _isSaving, onPressed: _submit),
+            AppButton(text: "Create Visitor's Code", icon: Icons.qr_code_rounded, isLoading: _isSaving, onPressed: _submit),
           ],
         ),
       ),
