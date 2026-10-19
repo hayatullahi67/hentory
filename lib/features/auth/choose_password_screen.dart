@@ -66,7 +66,7 @@ class _ChoosePasswordScreenState extends State<ChoosePasswordScreen> {
                   const Icon(Icons.password_rounded, color: AppColors.brandRed, size: 56),
                   const SizedBox(height: 16),
                   Text(
-                    name.isEmpty ? 'Welcome to PassPoint' : 'Welcome, $name',
+                    name.isEmpty ? 'Welcome to Hentory' : 'Welcome, $name',
                     style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                     textAlign: TextAlign.center,
                   ),

@@ -137,7 +137,7 @@ class _AccountSwitcherSheetState extends State<AccountSwitcherSheet> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(UserRole.superAdmin.icon, color: AppColors.brandRed),
-                    title: const Text('PassPoint Platform', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
+                    title: const Text('Hentory Platform', style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold)),
                     subtitle: const Text('Super Admin', style: TextStyle(color: AppColors.textSecondary)),
                     trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
                     onTap: () => Navigator.of(context).pushAndRemoveUntil(

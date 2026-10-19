@@ -22,7 +22,7 @@ class PushService {
 
   static const _channel = AndroidNotificationChannel(
     'passpoint_alerts',
-    'PassPoint alerts',
+    'Hentory alerts',
     description: 'Visitors at the gate, approvals, school and event alerts.',
     importance: Importance.high,
   );

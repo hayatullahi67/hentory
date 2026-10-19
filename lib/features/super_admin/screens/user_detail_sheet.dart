@@ -67,7 +67,7 @@ class _UserDetailSheetState extends State<_UserDetailSheet> {
       context,
       title: suspending ? 'Suspend ${user.fullName}?' : 'Reactivate ${user.fullName}?',
       message: suspending
-          ? 'They are signed out on every device and cannot use any PassPoint account until reactivated.'
+          ? 'They are signed out on every device and cannot use any Hentory account until reactivated.'
           : 'They can sign in again with their accounts.',
       confirmLabel: suspending ? 'Suspend' : 'Reactivate',
       destructive: suspending,

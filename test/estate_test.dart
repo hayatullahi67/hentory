@@ -80,12 +80,20 @@ void main() {
       expect(VisitorPass.fromJson(passJson(number: '7')).house.label, 'House 7, Block B');
     });
 
-    test('the message sent to a visitor has the code, address and time', () {
-      final text = VisitorPass.fromJson(passJson()).shareText(estateName: 'Emerald Court Estate');
-      expect(text, contains('Code: DEMO22'));
-      expect(text, contains('House 24, Block B'));
-      expect(text, contains('Emerald Court Estate'));
-      expect(text, contains('Valid:'));
+    test('the message sent to a visitor has the code, location and time', () {
+      final pass = VisitorPass.fromJson(passJson());
+      final text = pass.shareText(estateName: 'Emerald Court Estate', estateAddress: '12 Admiralty Way, Lekki', city: 'Lagos');
+      final lines = text.split('\n');
+      expect(lines[0], 'Hi Alice Smith,');
+      expect(lines[1], 'Your one-time code is: DEMO22');
+      expect(lines[3], 'Location: House 24, Block B, Emerald Court Estate, 12 Admiralty Way, Lekki, Lagos');
+      expect(lines[4], matches(RegExp(r'^From: \d\d/\d\d/\d{4}, \d\d:\d\d (AM|PM)$')));
+      expect(lines[5], startsWith('To: '));
+      expect(lines.last, 'Powered by Hentory');
+
+      // No estate address on file, or one that already names the city.
+      expect(pass.shareText(estateName: 'Emerald Court Estate'), contains('Location: House 24, Block B, Emerald Court Estate\n'));
+      expect(pass.shareText(estateName: 'E', estateAddress: '1 Road, Lagos', city: 'Lagos'), contains('Location: House 24, Block B, E, 1 Road, Lagos\n'));
     });
 
     test('a gate check result', () {

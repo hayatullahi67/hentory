@@ -51,8 +51,8 @@ class _CodeScannerScreenState extends State<CodeScannerScreen> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(hintText: 'e.g. 7KQ2MX'),
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'e.g. 2155372'),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),
         actions: [
@@ -92,7 +92,7 @@ class _CodeScannerScreenState extends State<CodeScannerScreen> {
                 padding: const EdgeInsets.all(32),
                 child: Text(
                   error.errorCode == MobileScannerErrorCode.permissionDenied
-                      ? 'PassPoint needs the camera to scan codes. Allow it in your phone settings, or type the code instead.'
+                      ? 'Hentory needs the camera to scan codes. Allow it in your phone settings, or type the code instead.'
                       : 'The camera could not start. Type the code instead.',
                   style: const TextStyle(color: Colors.white),
                   textAlign: TextAlign.center,

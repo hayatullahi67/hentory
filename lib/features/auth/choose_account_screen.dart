@@ -280,7 +280,7 @@ class _SuperAdminTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('PassPoint Platform', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                    Text('Hentory Platform', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                     SizedBox(height: 3),
                     Text('Super Admin', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                   ],

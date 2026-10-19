@@ -41,7 +41,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Passpoint',
+      title: 'Hentory',
       navigatorKey: appNavigatorKey,
       themeMode: ThemeMode.dark,
       theme: AppTheme.darkTheme,

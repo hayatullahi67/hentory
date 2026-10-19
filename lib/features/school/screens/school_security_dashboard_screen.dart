@@ -69,7 +69,7 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
         content: TextField(
           controller: controller,
           autofocus: true,
-          textCapitalization: TextCapitalization.characters,
+          keyboardType: TextInputType.number,
           decoration: const InputDecoration(hintText: 'Student card or pickup code'),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),

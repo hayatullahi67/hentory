@@ -128,7 +128,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
     final sure = await confirmAction(
       context,
       title: 'Activate ${organization.name}?',
-      message: '${organization.adminName} will be told and can sign in and start using PassPoint.',
+      message: '${organization.adminName} will be told and can sign in and start using Hentory.',
       confirmLabel: 'Activate',
       destructive: false,
     );
@@ -157,7 +157,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       await SharePlus.instance.share(ShareParams(
         files: [XFile.fromData(bytes, mimeType: 'text/csv', name: 'passpoint-audit-$date.csv')],
         fileNameOverrides: ['passpoint-audit-$date.csv'],
-        subject: 'PassPoint audit log $date',
+        subject: 'Hentory audit log $date',
       ));
     } catch (error) {
       if (mounted) showErrorSnack(context, error);
@@ -211,7 +211,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
         children: [
           const Text('Platform Pulse', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
           const SizedBox(height: 2),
-          const Text('Every estate, school and event on PassPoint', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          const Text('Every estate, school and event on Hentory', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           const SizedBox(height: 16),
           if (dashboard == null && _dashboardError != null)
             EmptyState.error(_dashboardError!, onRetry: _loadDashboard)

@@ -1,6 +1,6 @@
 {
-    "name": "passpoint",
-    "short_name": "passpoint",
+    "name": "Hentory",
+    "short_name": "Hentory",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

@@ -73,8 +73,8 @@ class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScr
         content: TextField(
           controller: controller,
           autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(hintText: 'e.g. GUEST2'),
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'e.g. 2155372'),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),
         actions: [

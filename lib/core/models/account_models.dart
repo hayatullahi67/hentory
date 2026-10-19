@@ -236,12 +236,12 @@ class Membership {
     if (status == 'suspended') return 'This account has been suspended.';
     if (status == 'pending') {
       return role.createsOrganization
-          ? 'Waiting for PassPoint to activate ${organization.name}.'
+          ? 'Waiting for Hentory to activate ${organization.name}.'
           : 'Waiting for the ${organization.type.title.toLowerCase()} admin to approve you.';
     }
     if (!organization.isActive) {
       return organization.status == 'pending'
-          ? 'Waiting for PassPoint to activate ${organization.name}.'
+          ? 'Waiting for Hentory to activate ${organization.name}.'
           : '${organization.name} is ${organization.status}.';
     }
     return 'This account cannot be opened right now.';

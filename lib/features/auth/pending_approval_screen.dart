@@ -57,7 +57,7 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen> {
         ? (membership.role == UserRole.estateAdmin ||
                 membership.role == UserRole.schoolAdmin ||
                 membership.role == UserRole.eventOrganizer)
-            ? 'PassPoint is reviewing ${membership.organization.name}. You will be able to sign in as soon as it is activated.'
+            ? 'Hentory is reviewing ${membership.organization.name}. You will be able to sign in as soon as it is activated.'
             : 'Your ${membership.organization.type.title.toLowerCase()} admin needs to confirm your registration. '
                 'You will be able to sign in as soon as they approve you.'
         : membership.blockedReason ?? 'This account cannot be opened right now.';

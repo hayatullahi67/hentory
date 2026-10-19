@@ -60,7 +60,7 @@ class WelcomeRolePickerScreen extends StatelessWidget {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             const Text(
-                              'PASSPOINT',
+                              'HENTORY',
                               style: TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w900,

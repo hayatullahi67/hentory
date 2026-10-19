@@ -37,9 +37,10 @@ class _VisitorPassSheetState extends State<_VisitorPassSheet> {
   bool _revoking = false;
 
   Future<void> _share() async {
-    final estate = AccountService.instance.activeMembership?.organization.name ?? 'the estate';
+    final organization = AccountService.instance.activeMembership?.organization;
+    final estate = organization?.name ?? 'the estate';
     await SharePlus.instance.share(ShareParams(
-      text: widget.pass.shareText(estateName: estate),
+      text: widget.pass.shareText(estateName: estate, estateAddress: organization?.address, city: organization?.city),
       subject: 'Your visitor code for $estate',
     ));
   }

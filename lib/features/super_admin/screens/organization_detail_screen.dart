@@ -52,7 +52,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     final (title, message, label) = switch (status) {
       'active' => (
           'Activate ${organization.name}?',
-          '${organization.admin.fullName} will be told and can sign in and start using PassPoint.',
+          '${organization.admin.fullName} will be told and can sign in and start using Hentory.',
           'Activate',
         ),
       'suspended' => (

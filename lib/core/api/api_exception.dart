@@ -20,14 +20,14 @@ class ApiException implements Exception {
   const ApiException.network()
       : statusCode = 0,
         code = 'NETWORK_ERROR',
-        message = 'Could not reach PassPoint. Check your internet connection and try again.',
+        message = 'Could not reach Hentory. Check your internet connection and try again.',
         details = const {};
 
   /// The server took too long to answer.
   const ApiException.timeout()
       : statusCode = 0,
         code = 'TIMEOUT',
-        message = 'PassPoint is taking too long to answer. Please try again.',
+        message = 'Hentory is taking too long to answer. Please try again.',
         details = const {};
 
   /// The saved sign-in has ended (signed out elsewhere, password changed,

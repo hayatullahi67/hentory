@@ -264,7 +264,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (!mounted) return;
       showSuccessSnack(
         context,
-        _isJoining ? 'Registration added to your account.' : 'Account created! Welcome to PassPoint.',
+        _isJoining ? 'Registration added to your account.' : 'Account created! Welcome to Hentory.',
       );
       continueAfterSignIn(context);
     } catch (error) {
@@ -409,7 +409,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'How will you be using Passpoint in your ${_selectedOrgType.title}?',
+            'How will you be using Hentory in your ${_selectedOrgType.title}?',
             style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 18),

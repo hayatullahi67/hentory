@@ -76,7 +76,7 @@ void main() {
       );
       expect(
         Membership.fromJson(membershipJson(role: 'estate_admin', status: 'pending', orgStatus: 'pending'))!.blockedReason,
-        'Waiting for PassPoint to activate Emerald Court.',
+        'Waiting for Hentory to activate Emerald Court.',
       );
       expect(Membership.fromJson(membershipJson(status: 'rejected'))!.blockedReason, 'Your registration was not approved.');
       expect(Membership.fromJson(membershipJson(status: 'suspended'))!.blockedReason, 'This account has been suspended.');

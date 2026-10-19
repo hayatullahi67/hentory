@@ -119,7 +119,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       bytes = await picked.readAsBytes();
     } catch (_) {
       // Usually the camera or photos permission was refused.
-      if (mounted) showErrorSnack(context, 'Could not open the camera or gallery. Allow PassPoint to use them in your phone settings.');
+      if (mounted) showErrorSnack(context, 'Could not open the camera or gallery. Allow Hentory to use them in your phone settings.');
       return;
     }
     await _run(() => SchoolApi.instance.uploadStudentPhoto(student.id, bytes, fileName), 'Photo updated. Security sees it at the gate.');

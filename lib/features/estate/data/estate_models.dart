@@ -181,16 +181,36 @@ class VisitorPass {
 
   String get windowText => formatWindow(validFrom, validTo);
 
-  /// What the visitor is sent when the code is shared.
-  String shareText({required String estateName}) => [
-        'Hello $visitorName, here is your PassPoint visitor code for $estateName.',
-        '',
-        'Code: $code',
-        'Address: ${house.label}',
-        'Valid: $windowText',
-        '',
-        'Show this code to the security officer at the gate. It works once, only within that time.',
-      ].join('\n');
+  /// What the visitor is sent when the code is shared: the code, where to
+  /// go (house, estate, street address) and when it works.
+  String shareText({required String estateName, String? estateAddress, String? city}) {
+    final address = estateAddress?.trim() ?? '';
+    final town = city?.trim() ?? '';
+    final location = [
+      house.label,
+      estateName,
+      address,
+      // Most addresses already end with the city.
+      if (!address.toLowerCase().contains(town.toLowerCase())) town,
+    ].where((part) => part.isNotEmpty).join(', ');
+    return [
+      'Hi $visitorName,',
+      'Your one-time code is: $code',
+      '',
+      'Location: $location',
+      'From: ${_shareMoment(validFrom)}',
+      'To: ${_shareMoment(validTo)}',
+      '',
+      'Powered by Hentory',
+    ].join('\n');
+  }
+}
+
+/// "16/10/2026, 09:00 PM"
+String _shareMoment(DateTime t) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '${two(t.day)}/${two(t.month)}/${t.year}, ${two(hour)}:${two(t.minute)} ${t.hour < 12 ? 'AM' : 'PM'}';
 }
 
 /// What the gate learned about a scanned or typed code.
