@@ -127,7 +127,7 @@ class _IssuePassFormState extends State<IssuePassForm> {
         _validityKey++;
       });
       showSuccessSnack(context, 'Code created for ${pass.visitorName}. Share it with them.');
-      await showVisitorPassSheet(context, pass, canRevoke: true);
+      await showVisitorPassSheet(context, pass, canManage: true);
       widget.onIssued?.call();
     } catch (error) {
       if (mounted) showErrorSnack(context, error);

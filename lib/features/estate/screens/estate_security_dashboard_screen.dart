@@ -92,18 +92,77 @@ class _EstateSecurityDashboardScreenState extends State<EstateSecurityDashboardS
     if (await runGateCheck(context, code)) _changed();
   }
 
-  Future<void> _checkOut(VisitorPass pass) async {
-    final sure = await confirmAction(
-      context,
-      title: 'Check Out Visitor',
-      message: 'Record that ${pass.visitorName} has left the estate?',
-      confirmLabel: 'Check Out',
-      destructive: false,
+  /// Checking a visitor out without their exit code: the officer must say
+  /// why. The reason goes in the gate log and to the resident.
+  Future<String?> _askCheckOutReason(VisitorPass pass) async {
+    const reasons = ['Resident not answering', 'Resident not at home', 'Leaving with the resident', 'Emergency'];
+    const other = 'Other reason…';
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text(
+                '${pass.visitorName} has no exit code',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.textPrimary),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Why are you letting them out without one? The resident will be told.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+            ),
+            for (final reason in [...reasons, other])
+              ListTile(
+                title: Text(reason, style: const TextStyle(color: AppColors.textPrimary)),
+                onTap: () => Navigator.pop(context, reason),
+              ),
+          ],
+        ),
+      ),
     );
-    if (!sure) return;
+    if (picked != other || !mounted) return picked;
+
+    final controller = TextEditingController();
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reason'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 100,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Why is the visitor leaving without an exit code?'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Check Out')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (typed == null) return null;
+    if (typed.length < 3) {
+      if (mounted) showErrorSnack(context, 'Type a short reason, e.g. "Resident not answering".');
+      return null;
+    }
+    return typed;
+  }
+
+  Future<void> _checkOut(VisitorPass pass) async {
+    final reason = await _askCheckOutReason(pass);
+    if (reason == null || !mounted) return;
     setState(() => _checkingOut.add(pass.id));
     try {
-      final message = await EstateApi.instance.checkOut(pass.id);
+      final message = await EstateApi.instance.checkOut(pass.id, reason: reason);
       if (!mounted) return;
       showSuccessSnack(context, message);
       _changed();

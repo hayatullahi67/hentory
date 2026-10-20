@@ -11,6 +11,7 @@ import 'package:passpoint/features/estate/screens/issue_pass_screen.dart';
 import 'package:passpoint/features/estate/screens/resident_dashboard_screen.dart';
 import 'package:passpoint/features/estate/screens/streets_houses_screen.dart';
 import 'package:passpoint/features/estate/widgets/estate_ui.dart';
+import 'package:passpoint/features/estate/widgets/visitor_pass_sheet.dart';
 
 /// A visitor code exactly as the backend sends it.
 Map<String, dynamic> passJson({String status = 'active', String number = 'House 24'}) => {
@@ -268,6 +269,96 @@ void main() {
       )));
       await tester.pumpAndSettle();
       expect(find.text('Try again'), findsOneWidget);
+    });
+  });
+
+  group('exit codes', () {
+    Map<String, dynamic> insideJson({String? exitCode, DateTime? until}) => {
+          ...passJson(status: 'checked_in'),
+          'checkedInAt': '2026-10-14T09:00:00.000Z',
+          'exitCode': exitCode,
+          'exitQrData': exitCode == null ? null : 'PP1.x.3.$exitCode.abcdef0123456789',
+          'exitCodeValidTo': until?.toUtc().toIso8601String(),
+        };
+
+    test('a visitor inside can be given an exit code that works for a while', () {
+      final until = DateTime(2026, 10, 14, 11, 30);
+      final pass = VisitorPass.fromJson(insideJson(exitCode: '4829173', until: until));
+      expect(pass.canGetExitCode, isTrue);
+      expect(pass.exitCode, '4829173');
+      expect(pass.exitCodeWorksAt(DateTime(2026, 10, 14, 11)), isTrue);
+      expect(pass.exitCodeWorksAt(DateTime(2026, 10, 14, 12)), isFalse);
+
+      final lines = pass.exitShareText(estateName: 'Emerald Court Estate').split('\n');
+      expect(lines[0], 'Hi Alice Smith,');
+      expect(lines[1], 'Your exit code is: 4829173');
+      expect(lines, contains('Show it at the gate of Emerald Court Estate when you leave.'));
+      expect(lines, contains('Valid until: 14/10/2026, 11:30 AM'));
+      expect(lines.last, 'Powered by Hentory');
+
+      // Not inside: no exit code to make.
+      expect(VisitorPass.fromJson(passJson()).canGetExitCode, isFalse);
+      expect(VisitorPass.fromJson(passJson()).exitCode, isNull);
+    });
+
+    test('the gate tells an exit code from an entry code', () {
+      final exit = GateLookup.fromJson({
+        'kind': 'exit',
+        'verdict': 'valid',
+        'canAdmit': false,
+        'canLetOut': true,
+        'message': 'This exit code is valid. The visitor may leave.',
+        'pass': insideJson(),
+      });
+      expect(exit.isExit, isTrue);
+      expect(exit.canLetOut, isTrue);
+      expect(exit.canAdmit, isFalse);
+
+      final entry = GateLookup.fromJson({'kind': 'entry', 'verdict': 'valid', 'canAdmit': true, 'canLetOut': false, 'message': '', 'pass': passJson()});
+      expect(entry.isExit, isFalse);
+      expect(entry.canLetOut, isFalse);
+    });
+
+    test('exits show plainly in the gate log', () {
+      GateLogEntry log(String result, String reason) => GateLogEntry.fromJson(
+          {'id': 1, 'time': '2026-10-14T10:00:00.000Z', 'action': 'exit', 'result': result, 'reason': reason, 'code': '4829173', 'officer': {'fullName': 'Officer'}});
+      expect(log('success', 'exit code').reasonText, 'Left with an exit code');
+      expect(log('success', 'no exit code: Resident not answering').reasonText, 'No exit code: Resident not answering');
+      expect(log('denied', 'already_left').reasonText, 'Visitor already left');
+    });
+
+    Future<void> openSheet(WidgetTester tester, Map<String, dynamic> json, {required bool canManage}) async {
+      tallScreen(tester);
+      signInAs('resident');
+      await tester.pumpWidget(app(Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showVisitorPassSheet(context, VisitorPass.fromJson(json), canManage: canManage),
+            child: const Text('Open'),
+          ),
+        ),
+      )));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the resident can make an exit code while the visitor is inside', (tester) async {
+      await openSheet(tester, insideJson(), canManage: true);
+      expect(find.text('Exit Code'), findsOneWidget);
+      expect(find.text('Create Exit Code'), findsOneWidget);
+    });
+
+    testWidgets('a working exit code is shown with a share button', (tester) async {
+      await openSheet(tester, insideJson(exitCode: '4829173', until: DateTime.now().add(const Duration(hours: 2))), canManage: true);
+      expect(find.text('4829173'), findsOneWidget);
+      expect(find.text('Share Exit Code'), findsOneWidget);
+      expect(find.text('Make a new exit code'), findsOneWidget);
+    });
+
+    testWidgets('the gate officer never sees an exit code section', (tester) async {
+      await openSheet(tester, insideJson(exitCode: '4829173', until: DateTime.now().add(const Duration(hours: 2))), canManage: false);
+      expect(find.text('Exit Code'), findsNothing);
+      expect(find.text('Create Exit Code'), findsNothing);
     });
   });
 }

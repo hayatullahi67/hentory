@@ -129,6 +129,12 @@ class VisitorPass {
   final DateTime? checkedOutAt;
   final DateTime createdAt;
 
+  /// While the visitor is inside: the code they show at the gate to leave.
+  /// Only the resident and the admin are sent it.
+  final String? exitCode;
+  final String? exitQrData;
+  final DateTime? exitCodeValidTo;
+
   const VisitorPass({
     required this.id,
     required this.code,
@@ -147,6 +153,9 @@ class VisitorPass {
     this.admittedByName,
     this.checkedInAt,
     this.checkedOutAt,
+    this.exitCode,
+    this.exitQrData,
+    this.exitCodeValidTo,
   });
 
   factory VisitorPass.fromJson(Map<String, dynamic> json) {
@@ -171,10 +180,31 @@ class VisitorPass {
       checkedInAt: _date(json['checkedInAt']),
       checkedOutAt: _date(json['checkedOutAt']),
       createdAt: _date(json['createdAt']) ?? DateTime.now(),
+      exitCode: json['exitCode'] as String?,
+      exitQrData: json['exitQrData'] as String?,
+      exitCodeValidTo: _date(json['exitCodeValidTo']),
     );
   }
 
   bool get canRevoke => status == PassStatus.active;
+
+  /// The visitor is inside, so an exit code can be made for them.
+  bool get canGetExitCode => status == PassStatus.checkedIn;
+
+  /// The exit code can still be used at the gate.
+  bool exitCodeWorksAt(DateTime now) =>
+      canGetExitCode && exitCode != null && exitCodeValidTo != null && now.isBefore(exitCodeValidTo!);
+
+  /// What the visitor is sent so they can leave.
+  String exitShareText({required String estateName}) => [
+        'Hi $visitorName,',
+        'Your exit code is: $exitCode',
+        '',
+        'Show it at the gate of $estateName when you leave.',
+        if (exitCodeValidTo != null) 'Valid until: ${_shareMoment(exitCodeValidTo!)}',
+        '',
+        'Powered by Hentory',
+      ].join('\n');
 
   /// The window has not started yet.
   bool notYetValidAt(DateTime now) => status == PassStatus.active && now.isBefore(validFrom);
@@ -215,19 +245,33 @@ String _shareMoment(DateTime t) {
 
 /// What the gate learned about a scanned or typed code.
 class GateLookup {
-  /// valid, not_yet_valid, expired, already_used, revoked or invalid.
+  /// True when the code shown was an exit code (the visitor is leaving).
+  final bool isExit;
+
+  /// Entry codes: valid, not_yet_valid, expired, already_used, revoked or invalid.
+  /// Exit codes: valid, expired or already_left.
   final String verdict;
   final bool canAdmit;
+  final bool canLetOut;
   final String message;
   final VisitorPass? pass;
 
-  const GateLookup({required this.verdict, required this.canAdmit, required this.message, this.pass});
+  const GateLookup({
+    required this.verdict,
+    required this.canAdmit,
+    required this.message,
+    this.isExit = false,
+    this.canLetOut = false,
+    this.pass,
+  });
 
   factory GateLookup.fromJson(Map<String, dynamic> json) {
     final pass = json['pass'];
     return GateLookup(
+      isExit: json['kind'] == 'exit',
       verdict: json['verdict'] as String? ?? 'invalid',
       canAdmit: json['canAdmit'] as bool? ?? false,
+      canLetOut: json['canLetOut'] as bool? ?? false,
       message: json['message'] as String? ?? '',
       pass: pass is Map<String, dynamic> ? VisitorPass.fromJson(pass) : null,
     );
@@ -304,6 +348,8 @@ class GateLogEntry {
       'forged_qr': 'Fake QR code',
       'wrong_organisation': 'QR from another estate',
       'wrong_code_type': 'Not a visitor code',
+      'already_left': 'Visitor already left',
+      'exit code': 'Left with an exit code',
     };
     return known[value] ?? value[0].toUpperCase() + value.substring(1).replaceAll('_', ' ');
   }

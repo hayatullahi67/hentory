@@ -75,6 +75,12 @@ class EstateApi {
     return VisitorPass.fromJson(reply['pass'] as Map<String, dynamic>);
   }
 
+  /// A new exit code for a visitor who is inside; any earlier one stops working.
+  Future<VisitorPass> createExitCode(int passId) async {
+    final reply = await _api.post('/api/estate/passes/$passId/exit-code');
+    return VisitorPass.fromJson(reply['pass'] as Map<String, dynamic>);
+  }
+
   // ---------------------------------------------------------------------------
   // The gate (security officers)
   // ---------------------------------------------------------------------------
@@ -98,8 +104,15 @@ class EstateApi {
     return reply['message'] as String? ?? 'Entry refused.';
   }
 
-  Future<String> checkOut(int passId) async {
-    final reply = await _api.post('/api/estate/gate/passes/$passId/checkout');
+  /// Lets the visitor out with the exit code (typed or scanned) they showed.
+  Future<String> letOut(int passId, String exitCode) async {
+    final reply = await _api.post('/api/estate/gate/passes/$passId/let-out', body: {'code': exitCode.trim()});
+    return reply['message'] as String? ?? 'The visitor has left.';
+  }
+
+  /// Checks a visitor out without an exit code. The reason is required.
+  Future<String> checkOut(int passId, {required String reason}) async {
+    final reply = await _api.post('/api/estate/gate/passes/$passId/checkout', body: {'reason': reason.trim()});
     return reply['message'] as String? ?? 'Checked out.';
   }
 

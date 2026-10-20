@@ -8,8 +8,9 @@ import '../data/estate_models.dart';
 /// The whole check at the gate for one scanned or typed code:
 /// 1. asks the backend what the code is (nothing is let in yet);
 /// 2. shows the officer the verdict and the visitor's details;
-/// 3. lets them admit or refuse. Every outcome is written to the gate log.
-/// Returns true when something changed (a visitor admitted or refused).
+/// 3. lets them admit or refuse, or, for an exit code, let the visitor out.
+/// Every outcome is written to the gate log.
+/// Returns true when something changed (a visitor admitted, refused or let out).
 Future<bool> runGateCheck(BuildContext context, String code) async {
   final navigator = Navigator.of(context);
   showWaiting(context);
@@ -30,7 +31,7 @@ Future<bool> runGateCheck(BuildContext context, String code) async {
     useSafeArea: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _GateResultSheet(lookup: lookup),
+    builder: (_) => _GateResultSheet(lookup: lookup, code: code),
   );
   return changed ?? false;
 }
@@ -38,7 +39,10 @@ Future<bool> runGateCheck(BuildContext context, String code) async {
 class _GateResultSheet extends StatefulWidget {
   final GateLookup lookup;
 
-  const _GateResultSheet({required this.lookup});
+  /// What the officer scanned or typed; an exit code is sent back to let the visitor out.
+  final String code;
+
+  const _GateResultSheet({required this.lookup, required this.code});
 
   @override
   State<_GateResultSheet> createState() => _GateResultSheetState();
@@ -70,6 +74,19 @@ class _GateResultSheetState extends State<_GateResultSheet> {
     }
   }
 
+  Future<void> _letOut() async {
+    setState(() => _busy = true);
+    try {
+      final message = await EstateApi.instance.letOut(widget.lookup.pass!.id, widget.code);
+      if (!mounted) return;
+      showSuccessSnack(context, message);
+    } catch (error) {
+      // The exit code may have expired or been replaced meanwhile: the log has it anyway.
+      if (mounted) showErrorSnack(context, error);
+    }
+    if (mounted) Navigator.pop(context, true);
+  }
+
   Future<String?> _askReason() {
     const reasons = ['Visitor not recognised', 'Host not available', 'Suspicious behaviour', 'Other'];
     return showModalBottomSheet<String>(
@@ -98,17 +115,25 @@ class _GateResultSheetState extends State<_GateResultSheet> {
   Widget build(BuildContext context) {
     final lookup = widget.lookup;
     final pass = lookup.pass;
-    final ok = lookup.canAdmit;
+    final ok = lookup.canAdmit || lookup.canLetOut;
     final color = ok ? AppColors.success : (lookup.verdict == 'not_yet_valid' ? AppColors.pending : AppColors.error);
-    final icon = ok ? Icons.verified_rounded : (lookup.verdict == 'not_yet_valid' ? Icons.schedule_rounded : Icons.gpp_bad_rounded);
-    final title = switch (lookup.verdict) {
-      'valid' => 'Valid Code',
-      'not_yet_valid' => 'Not Valid Yet',
-      'expired' => 'Code Expired',
-      'already_used' => 'Already Used',
-      'revoked' => 'Code Revoked',
-      _ => 'Not Recognised',
-    };
+    final icon = ok
+        ? (lookup.isExit ? Icons.logout_rounded : Icons.verified_rounded)
+        : (lookup.verdict == 'not_yet_valid' ? Icons.schedule_rounded : Icons.gpp_bad_rounded);
+    final title = lookup.isExit
+        ? switch (lookup.verdict) {
+            'valid' => 'Valid Exit Code',
+            'expired' => 'Exit Code Expired',
+            _ => 'Already Left',
+          }
+        : switch (lookup.verdict) {
+            'valid' => 'Valid Code',
+            'not_yet_valid' => 'Not Valid Yet',
+            'expired' => 'Code Expired',
+            'already_used' => pass?.status == PassStatus.checkedIn ? 'Visitor Is Inside' : 'Already Used',
+            'revoked' => 'Code Revoked',
+            _ => 'Not Recognised',
+          };
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -142,18 +167,37 @@ class _GateResultSheetState extends State<_GateResultSheet> {
                   children: [
                     _row('Visitor', pass.visitorName),
                     if (pass.phone != null) _row('Phone', pass.phone!),
-                    _row('Going to', pass.house.label),
+                    _row(lookup.isExit ? 'Visited' : 'Going to', pass.house.label),
                     if (pass.hostName != null) _row('Host', pass.hostName!),
                     _row('Purpose', pass.purpose.label),
-                    _row('Valid', pass.windowText),
-                    _row('Code by', '${pass.createdByName} (${pass.createdByRoleLabel})'),
-                    _row('Code', pass.code),
+                    if (lookup.isExit) ...[
+                      if (pass.checkedInAt != null) _row('Arrived', formatMoment(pass.checkedInAt!)),
+                      if (pass.checkedOutAt != null) _row('Left', formatMoment(pass.checkedOutAt!)),
+                    ] else ...[
+                      _row('Valid', pass.windowText),
+                      _row('Code by', '${pass.createdByName} (${pass.createdByRoleLabel})'),
+                      _row('Code', pass.code),
+                    ],
                   ],
                 ),
               ),
             ],
             const SizedBox(height: 20),
-            if (ok && pass != null) ...[
+            if (lookup.canLetOut && pass != null)
+              ElevatedButton.icon(
+                onPressed: _busy ? null : _letOut,
+                icon: _busy
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.logout_rounded),
+                label: const Text('Let Visitor Out'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              )
+            else if (lookup.canAdmit && pass != null) ...[
               ElevatedButton.icon(
                 onPressed: _busy ? null : () => _decide(admit: true),
                 icon: _busy

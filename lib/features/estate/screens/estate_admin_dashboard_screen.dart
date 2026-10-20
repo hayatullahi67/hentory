@@ -415,7 +415,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
                 pass: pass,
                 showHouse: true,
                 onTap: () async {
-                  if (await showVisitorPassSheet(context, pass, canRevoke: true)) _changed();
+                  if (await showVisitorPassSheet(context, pass, canManage: true)) _changed();
                 },
               ),
             ),

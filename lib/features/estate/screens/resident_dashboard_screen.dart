@@ -82,8 +82,8 @@ class _ResidentDashboardScreenState extends State<ResidentDashboardScreen> {
   }
 
   Future<void> _openPass(VisitorPass pass) async {
-    final revoked = await showVisitorPassSheet(context, pass, canRevoke: true);
-    if (revoked) _changed();
+    final changed = await showVisitorPassSheet(context, pass, canManage: true);
+    if (changed) _changed();
   }
 
   void _showPasses(String filter) => setState(() {

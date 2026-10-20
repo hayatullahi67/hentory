@@ -74,7 +74,7 @@ class GateLogTile extends StatelessWidget {
     final color = log.isDenied ? AppColors.error : (log.isExit ? AppColors.textSecondary : AppColors.success);
     final icon = log.isDenied ? Icons.block_rounded : (log.isExit ? Icons.logout_rounded : Icons.login_rounded);
     final title = log.isDenied
-        ? 'Refused: ${log.visitorName ?? 'Code ${log.code}'}'
+        ? '${log.isExit ? 'Exit refused' : 'Refused'}: ${log.visitorName ?? 'Code ${log.code}'}'
         : '${log.isExit ? 'Left' : 'Entered'}: ${log.visitorName ?? log.code}';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -110,7 +110,8 @@ class GateLogTile extends StatelessWidget {
                 if (log.createdByName != null)
                   _line(Icons.person_add_alt_1_outlined, 'Code by ${log.createdByName} (${log.createdByRoleLabel})'),
                 _line(Icons.shield_outlined, '${log.isDenied ? 'Refused' : 'Approved'} by ${log.officerName}'),
-                if (log.reasonText != null) _line(Icons.info_outline_rounded, log.reasonText!, color: AppColors.error),
+                if (log.reasonText != null)
+                  _line(Icons.info_outline_rounded, log.reasonText!, color: log.isDenied ? AppColors.error : AppColors.textSecondary),
               ],
             ),
           ),
