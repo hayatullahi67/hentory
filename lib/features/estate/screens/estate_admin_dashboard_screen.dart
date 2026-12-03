@@ -323,7 +323,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
                   child: StatsCard(
                     label: 'Users',
                     value: n((d) => d.users),
-                    subtext: dashboard == null ? null : '${dashboard.residents} residents • ${dashboard.security} security',
+                    subtext: dashboard == null ? null : '${dashboard.residents} residents • ${dashboard.security} portal',
                     onTap: () => setState(() => _currentIndex = 1),
                   ),
                 ),
@@ -659,10 +659,10 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
         child: OutlinedButton.icon(
           onPressed: () => _createUser(security: true),
           icon: const Icon(Icons.add_moderator_rounded, color: AppColors.brandRed),
-          label: const Text('Add a security officer', style: TextStyle(color: AppColors.textPrimary)),
+          label: const Text('Add a portal officer', style: TextStyle(color: AppColors.textPrimary)),
         ),
       ),
-      empty: const EmptyState(icon: Icons.shield_outlined, title: 'No security officers', message: 'Officers who sign up to your estate, or that you add, appear here.'),
+      empty: const EmptyState(icon: Icons.shield_outlined, title: 'No portal officers', message: 'Officers who sign up to your estate, or that you add, appear here.'),
       itemBuilder: (context, member) => _memberTile(member),
     );
   }
@@ -688,7 +688,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Estate Admin', 'Residents', 'Approvals', 'Gate Logs', 'Security Team', 'Settings'];
+    const titles = ['Estate Admin', 'Residents', 'Approvals', 'Gate Logs', 'Portal Team', 'Settings'];
     final waiting = (_pending?.length ?? 0) + (_changeRequests?.length ?? 0);
 
     return Scaffold(
@@ -734,7 +734,7 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
             badgeCount: waiting > 0 ? waiting : null,
           ),
           const PasspointNavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Gate Logs'),
-          const PasspointNavItem(icon: Icons.shield_outlined, activeIcon: Icons.shield_rounded, label: 'Security'),
+          const PasspointNavItem(icon: Icons.shield_outlined, activeIcon: Icons.shield_rounded, label: 'Portal'),
           const PasspointNavItem(icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings'),
         ],
       ),

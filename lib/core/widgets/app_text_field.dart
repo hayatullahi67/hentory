@@ -14,6 +14,7 @@ class AppTextField extends StatefulWidget {
   final bool readOnly;
   final VoidCallback? onTap;
   final void Function(String)? onChanged;
+  final void Function(String)? onFieldSubmitted;
 
   const AppTextField({
     super.key,
@@ -29,6 +30,7 @@ class AppTextField extends StatefulWidget {
     this.readOnly = false,
     this.onTap,
     this.onChanged,
+    this.onFieldSubmitted,
   });
 
   @override
@@ -67,6 +69,7 @@ class _AppTextFieldState extends State<AppTextField> {
           readOnly: widget.readOnly,
           onTap: widget.onTap,
           onChanged: widget.onChanged,
+          onFieldSubmitted: widget.onFieldSubmitted,
           style: const TextStyle(
             color: AppColors.textPrimary,
             fontSize: 15,

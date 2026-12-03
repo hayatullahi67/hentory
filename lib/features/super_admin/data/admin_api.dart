@@ -34,8 +34,23 @@ class AdminApi {
       OrganizationDetails.fromJson(await _api.get('/api/admin/organizations/$id'));
 
   /// [status]: active (activate), suspended or rejected. Its admin is told.
-  Future<void> setOrganizationStatus(int id, String status) =>
-      _api.patch('/api/admin/organizations/$id/status', body: {'status': status});
+  /// When activating, an optional plan expiration can be supplied.
+  Future<void> setOrganizationStatus(
+    int id,
+    String status, {
+    DateTime? expiresAt,
+    int? durationValue,
+    String? durationUnit,
+  }) =>
+      _api.patch(
+        '/api/admin/organizations/$id/status',
+        body: {
+          'status': status,
+          if (expiresAt != null) 'expiresAt': expiresAt.toUtc().toIso8601String(),
+          'durationValue': ?durationValue,
+          'durationUnit': ?durationUnit,
+        },
+      );
 
   /// [status]: active or suspended.
   Future<Paged<PlatformUser>> users({String? status, String? search, int page = 1}) async {

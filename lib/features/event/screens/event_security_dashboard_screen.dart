@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
+import '../../../core/widgets/period_log_view.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -21,11 +22,14 @@ class EventSecurityDashboardScreen extends StatefulWidget {
 }
 
 class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScreen> {
+  static const _logFilters = {'All': null, 'Checked In': 'success', 'Refused': 'denied'};
+
   int _currentIndex = 0;
   int _version = 0;
   EventDashboard? _dashboard;
   Object? _error;
   String _search = '';
+  String _logFilter = 'All';
   Timer? _debounce;
 
   @override
@@ -218,10 +222,20 @@ class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScr
                   ),
             event == null
                 ? _noEvent()
-                : PagedList<DoorLogEntry>(
-                    reloadKey: '$_version|${event.id}',
-                    load: (page) => EventApi.instance.doorLogs(event.id, page: page),
-                    empty: const EmptyState(icon: Icons.door_front_door_outlined, title: 'Nobody at the door yet'),
+                : PeriodLogView<DoorLogEntry>(
+                    reloadKey: '$_logFilter|$_version|${event.id}',
+                    load: (page) => EventApi.instance.doorLogs(event.id, result: _logFilters[_logFilter], page: page),
+                    timeOf: (log) => log.time,
+                    filterRow: FilterChips(
+                      labels: _logFilters.keys.toList(),
+                      selected: _logFilter,
+                      onSelected: (f) => setState(() => _logFilter = f),
+                    ),
+                    buildStats: (items) => [
+                      PeriodStat('In', items.where((l) => !l.isDenied && !l.isUndo).length, AppColors.success),
+                      PeriodStat('Refused', items.where((l) => l.isDenied).length, AppColors.error),
+                    ],
+                    emptyTitle: 'Nobody at the door',
                     itemBuilder: (context, log) => DoorLogTile(log: log),
                   ),
             const ProfileTab(),

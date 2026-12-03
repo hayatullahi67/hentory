@@ -112,13 +112,13 @@ extension UserRoleExtension on UserRole {
       case UserRole.teacher:
         return 'Teacher';
       case UserRole.estateSecurity:
-        return 'Estate Security';
+        return 'Estate Portal';
       case UserRole.schoolSecurity:
-        return 'School Security';
+        return 'School Portal';
       case UserRole.eventOrganizer:
         return 'Event Organizer';
       case UserRole.eventSecurity:
-        return 'Event Security';
+        return 'Event Portal';
     }
   }
 
@@ -156,9 +156,9 @@ extension UserRoleExtension on UserRole {
       case UserRole.resident:
         return 'Manages visitor entry and creates access passes.';
       case UserRole.schoolAdmin:
-        return 'Manages academic workflows, teachers, and security.';
+        return 'Manages academic workflows, teachers, and portal.';
       case UserRole.parent:
-        return 'Tracks children and authorizes secure pickup passes.';
+        return 'Tracks students and authorizes secure pickup passes.';
       case UserRole.teacher:
         return 'Manages class student lists and tracks attendance.';
       case UserRole.estateSecurity:

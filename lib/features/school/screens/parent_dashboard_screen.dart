@@ -109,7 +109,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           if ((dashboard?.count('pendingChildren') ?? 0) > 0) ...[
             const SizedBox(height: 10),
             Text(
-              '${dashboard!.count('pendingChildren')} child(ren) waiting for the school to approve the enrolment.',
+              '${dashboard!.count('pendingChildren')} student(s) waiting for the school to approve the enrolment.',
               style: const TextStyle(color: AppColors.pending, fontSize: 12.5),
             ),
           ],
@@ -120,7 +120,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _enrol,
                   icon: const Icon(Icons.add_rounded, color: AppColors.brandRed),
-                  label: const Text('Enrol a Child', style: TextStyle(color: AppColors.textPrimary)),
+                  label: const Text('Enrol a Student', style: TextStyle(color: AppColors.textPrimary)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -135,14 +135,14 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          const SectionLabel('YOUR CHILDREN'),
+          const SectionLabel('YOUR STUDENTS'),
         ],
       ),
       empty: EmptyState(
         icon: Icons.child_care_rounded,
-        title: 'No children enrolled yet',
-        message: 'Enrol your child and the school will confirm it.',
-        actionLabel: 'Enrol a Child',
+        title: 'No students enrolled yet',
+        message: 'Enrol your student and the school will confirm it.',
+        actionLabel: 'Enrol a Student',
         onAction: _enrol,
       ),
       itemBuilder: (context, student) => StudentTile(student: student, onTap: () => _openStudent(student)),
@@ -169,7 +169,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             empty: const EmptyState(
               icon: Icons.qr_code_2_rounded,
               title: 'No pickup passes here',
-              message: 'Create one when someone else is collecting your child.',
+              message: 'Create one when someone else is collecting your student.',
             ),
             itemBuilder: (context, pass) => PickupPassTile(
               pass: pass,
@@ -190,14 +190,14 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
       reloadKey: _version,
       header: const SectionLabel('ARRIVALS AND PICKUPS'),
       load: (page) => SchoolApi.instance.logs(page: page),
-      empty: const EmptyState(icon: Icons.history_rounded, title: 'Nothing yet', message: 'When your children arrive or leave school, it shows here.'),
+      empty: const EmptyState(icon: Icons.history_rounded, title: 'Nothing yet', message: 'When your students arrive or leave school, it shows here.'),
       itemBuilder: (context, log) => SchoolGateLogTile(log: log),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['My Children', 'Pickup Passes', 'Gate Activity', 'My Profile'];
+    const titles = ['My Students', 'Pickup Passes', 'Gate Activity', 'My Profile'];
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_currentIndex]),
@@ -239,7 +239,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           setState(() => _currentIndex = index);
         },
         items: const [
-          PasspointNavItem(icon: Icons.child_care_outlined, activeIcon: Icons.child_care_rounded, label: 'Children'),
+          PasspointNavItem(icon: Icons.child_care_outlined, activeIcon: Icons.child_care_rounded, label: 'Students'),
           PasspointNavItem(icon: Icons.qr_code_2_outlined, activeIcon: Icons.qr_code_2_rounded, label: 'Pickups'),
           PasspointNavItem(icon: Icons.history_rounded, activeIcon: Icons.history_edu_rounded, label: 'Activity'),
           PasspointNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),

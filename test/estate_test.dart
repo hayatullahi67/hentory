@@ -85,16 +85,16 @@ void main() {
       final pass = VisitorPass.fromJson(passJson());
       final text = pass.shareText(estateName: 'Emerald Court Estate', estateAddress: '12 Admiralty Way, Lekki', city: 'Lagos');
       final lines = text.split('\n');
-      expect(lines[0], 'Hi Alice Smith,');
-      expect(lines[1], 'Your one-time code is: DEMO22');
-      expect(lines[3], 'Location: House 24, Block B, Emerald Court Estate, 12 Admiralty Way, Lekki, Lagos');
-      expect(lines[4], matches(RegExp(r'^From: \d\d/\d\d/\d{4}, \d\d:\d\d (AM|PM)$')));
-      expect(lines[5], startsWith('To: '));
-      expect(lines.last, 'Powered by Hentory');
+      expect(lines[0], 'Hello Alice Smith,');
+      expect(lines[2], 'Your one-time Hentory code :DEMO22');
+      expect(lines[4], 'Address: House 24, Block B, Emerald Court Estate, 12 Admiralty Way, Lekki, Lagos');
+      expect(lines[5], startsWith('Valid: '));
+      expect(text, contains('To use Hentory in your community or school, please contact: hentoryapp@gmail.com'));
+      expect(lines.last, 'Service delivered by Hentory');
 
       // No estate address on file, or one that already names the city.
-      expect(pass.shareText(estateName: 'Emerald Court Estate'), contains('Location: House 24, Block B, Emerald Court Estate\n'));
-      expect(pass.shareText(estateName: 'E', estateAddress: '1 Road, Lagos', city: 'Lagos'), contains('Location: House 24, Block B, E, 1 Road, Lagos\n'));
+      expect(pass.shareText(estateName: 'Emerald Court Estate'), contains('Address: House 24, Block B, Emerald Court Estate\n'));
+      expect(pass.shareText(estateName: 'E', estateAddress: '1 Road, Lagos', city: 'Lagos'), contains('Address: House 24, Block B, E, 1 Road, Lagos\n'));
     });
 
     test('a gate check result', () {
@@ -228,7 +228,7 @@ void main() {
       signInAs('estate_admin');
       await tester.pumpWidget(app(const EstateAdminDashboardScreen()));
       await tester.pump();
-      for (final tab in ['Overview', 'Residents', 'Approvals', 'Gate Logs', 'Security', 'Settings']) {
+      for (final tab in ['Overview', 'Residents', 'Approvals', 'Gate Logs', 'Portal', 'Settings']) {
         expect(find.text(tab), findsWidgets);
       }
       expect(find.text('Issue Code'), findsOneWidget);
@@ -290,11 +290,12 @@ void main() {
       expect(pass.exitCodeWorksAt(DateTime(2026, 10, 14, 12)), isFalse);
 
       final lines = pass.exitShareText(estateName: 'Emerald Court Estate').split('\n');
-      expect(lines[0], 'Hi Alice Smith,');
-      expect(lines[1], 'Your exit code is: 4829173');
-      expect(lines, contains('Show it at the gate of Emerald Court Estate when you leave.'));
-      expect(lines, contains('Valid until: 14/10/2026, 11:30 AM'));
-      expect(lines.last, 'Powered by Hentory');
+      expect(lines[0], 'Hello Alice Smith,');
+      expect(lines[2], 'Your one-time Hentory exit code :4829173');
+      expect(lines, contains('Address: Emerald Court Estate'));
+      expect(lines.any((l) => l.startsWith('Valid until: ')), isTrue);
+      expect(lines, contains('To use Hentory in your community or school, please contact: hentoryapp@gmail.com'));
+      expect(lines.last, 'Service delivered by Hentory');
 
       // Not inside: no exit code to make.
       expect(VisitorPass.fromJson(passJson()).canGetExitCode, isFalse);

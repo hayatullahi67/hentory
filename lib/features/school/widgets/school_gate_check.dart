@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/private_photo.dart';
 import '../../auth/auth_flow.dart';
@@ -15,8 +16,12 @@ Future<bool> runSchoolGateCheck(BuildContext context, String code) async {
   final navigator = Navigator.of(context);
   showWaiting(context);
   SchoolGateLookup lookup;
+  String? autoCheckedInMessage;
   try {
     lookup = await SchoolApi.instance.lookup(code);
+    if (lookup.student != null && lookup.canCheckIn) {
+      autoCheckedInMessage = await SchoolApi.instance.checkIn(lookup.student!.id);
+    }
   } catch (error) {
     navigator.pop();
     if (context.mounted) showErrorSnack(context, error);
@@ -29,18 +34,20 @@ Future<bool> runSchoolGateCheck(BuildContext context, String code) async {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: true,
     backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _SchoolGateSheet(lookup: lookup),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => _SchoolGateSheet(lookup: lookup, autoCheckedInMessage: autoCheckedInMessage),
   );
-  // A refused code is logged at once, so the lists change even then.
-  return (changed ?? false) || !lookup.canAct;
+  // A refused code or automatic check-in is logged at once, so the lists change even then.
+  return (changed ?? false) || autoCheckedInMessage != null || !lookup.canAct;
 }
 
 class _SchoolGateSheet extends StatefulWidget {
   final SchoolGateLookup lookup;
+  final String? autoCheckedInMessage;
 
-  const _SchoolGateSheet({required this.lookup});
+  const _SchoolGateSheet({required this.lookup, this.autoCheckedInMessage});
 
   @override
   State<_SchoolGateSheet> createState() => _SchoolGateSheetState();
@@ -85,19 +92,30 @@ class _SchoolGateSheetState extends State<_SchoolGateSheet> {
   @override
   Widget build(BuildContext context) {
     final lookup = widget.lookup;
+    final autoMessage = widget.autoCheckedInMessage;
+    final autoCheckedIn = autoMessage != null;
     final student = lookup.student;
     final pass = lookup.pickupPass;
-    final ok = lookup.canAct;
+    final ok = lookup.canAct || autoCheckedIn;
     final color = ok ? AppColors.success : AppColors.error;
-    final title = switch (lookup.kind) {
-      'pickup_pass' => ok ? 'Valid Pickup Pass' : 'Pickup Refused',
-      'student' => ok ? (lookup.canCheckIn ? 'Student Arriving' : 'Student Leaving') : 'Cannot Pass',
-      _ => 'Not Recognised',
-    };
+    final firstName = (student?.fullName ?? '').trim().split(RegExp(r'\s+')).first;
+    final schoolName = AccountService.instance.activeMembership?.organization.name;
+    final title = autoCheckedIn
+        ? (firstName.isEmpty ? 'Welcome!' : 'Welcome, $firstName!')
+        : switch (lookup.kind) {
+            'pickup_pass' => ok ? 'Valid Pickup Pass' : 'Pickup Refused',
+            'student' => ok ? (lookup.canCheckIn ? 'Student Arriving' : 'Student Leaving') : 'Cannot Pass',
+            _ => 'Not Recognised',
+          };
+    final subtitle = autoCheckedIn
+        ? (schoolName != null && schoolName.isNotEmpty
+            ? 'Checked in to $schoolName.'
+            : 'Checked in to school.')
+        : lookup.message;
 
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -110,7 +128,7 @@ class _SchoolGateSheetState extends State<_SchoolGateSheet> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(lookup.message, style: const TextStyle(color: AppColors.textSecondary)),
+            Text(subtitle, style: const TextStyle(color: AppColors.textSecondary)),
             if (student != null) ...[
               const SizedBox(height: 18),
               Row(
@@ -133,7 +151,7 @@ class _SchoolGateSheetState extends State<_SchoolGateSheet> {
               if (student.photoUrl == null)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('No photo on file: check the child\'s identity another way.', style: TextStyle(fontSize: 12, color: AppColors.pending)),
+                  child: Text('No photo on file: check the student\'s identity another way.', style: TextStyle(fontSize: 12, color: AppColors.pending)),
                 ),
             ],
             if (pass != null) ...[
@@ -156,6 +174,17 @@ class _SchoolGateSheetState extends State<_SchoolGateSheet> {
             const SizedBox(height: 20),
             if (_busy)
               const Center(child: CircularProgressIndicator(color: AppColors.brandRed))
+            else if (autoCheckedIn)
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Done'),
+              )
             else if (student != null && lookup.canCheckIn)
               _button('Check In', Icons.login_rounded, AppColors.success, () => _act(() => SchoolApi.instance.checkIn(student.id)))
             else if (student != null && pass != null && lookup.canRelease) ...[

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
+import '../../../core/widgets/period_log_view.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -29,11 +32,19 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
   SchoolDashboard? _dashboard;
   Object? _dashboardError;
   String _logFilter = 'All';
+  String _logSearch = '';
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _loadDashboard();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadDashboard() async {
@@ -119,7 +130,7 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
           ] else ...[
             Row(
               children: [
-                Expanded(child: StatsCard(label: 'On Campus', value: n('onCampus'), valueColor: AppColors.success, subtext: 'Children at school')),
+                Expanded(child: StatsCard(label: 'On Campus', value: n('onCampus'), valueColor: AppColors.success, subtext: 'Students at school')),
                 const SizedBox(width: 10),
                 Expanded(child: StatsCard(label: 'Arrived Today', value: n('arrivedToday'), subtext: 'Scanned in')),
               ],
@@ -169,7 +180,7 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
           ),
           const SizedBox(height: 14),
           const Text(
-            'Arriving: scan the student card. Going home: scan the pickup pass (or the card, for children allowed to leave alone or by bus).',
+            'Arriving: scan the student card. Going home: scan the pickup pass (or the card, for students allowed to leave alone or by bus).',
             style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             textAlign: TextAlign.center,
           ),
@@ -180,21 +191,39 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
 
   Widget _buildLogTab() {
     final (action, result) = _logFilters[_logFilter]!;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
+    return PeriodLogView<SchoolGateLogEntry>(
+      reloadKey: '$_logFilter|$_logSearch|$_version',
+      load: (page) => SchoolApi.instance.logs(
+        action: action,
+        result: result,
+        search: _logSearch.isEmpty ? null : _logSearch,
+        page: page,
+      ),
+      timeOf: (log) => log.time,
+      searchBar: TextField(
+        decoration: const InputDecoration(
+          hintText: 'Search student name or code',
+          prefixIcon: Icon(Icons.search_rounded),
         ),
-        Expanded(
-          child: PagedList<SchoolGateLogEntry>(
-            reloadKey: '$_logFilter|$_version',
-            load: (page) => SchoolApi.instance.logs(action: action, result: result, page: page),
-            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'Nothing recorded yet'),
-            itemBuilder: (context, log) => SchoolGateLogTile(log: log),
-          ),
-        ),
+        onChanged: (value) {
+          _debounce?.cancel();
+          _debounce = Timer(const Duration(milliseconds: 400), () {
+            if (mounted) setState(() => _logSearch = value.trim());
+          });
+        },
+      ),
+      filterRow: FilterChips(
+        labels: _logFilters.keys.toList(),
+        selected: _logFilter,
+        onSelected: (f) => setState(() => _logFilter = f),
+      ),
+      buildStats: (items) => [
+        PeriodStat('In', items.where((l) => !l.isDenied && !l.isRelease).length, AppColors.success),
+        PeriodStat('Out', items.where((l) => !l.isDenied && l.isRelease).length, AppColors.textSecondary),
+        PeriodStat('Refused', items.where((l) => l.isDenied).length, AppColors.error),
       ],
+      emptyTitle: 'Nothing recorded',
+      itemBuilder: (context, log) => SchoolGateLogTile(log: log),
     );
   }
 

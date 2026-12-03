@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
+import '../../../core/widgets/period_log_view.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../notifications/notification_bell_button.dart';
@@ -357,21 +358,22 @@ class _EstateSecurityDashboardScreenState extends State<EstateSecurityDashboardS
 
   Widget _buildLogTab() {
     final (action, result) = _logFilters[_logFilter]!;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
-        ),
-        Expanded(
-          child: PagedList<GateLogEntry>(
-            reloadKey: '$_logFilter|$_version',
-            load: (page) => EstateApi.instance.logs(action: action, result: result, page: page),
-            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'Nothing recorded yet', message: 'Entries, exits and refusals at the gate appear here.'),
-            itemBuilder: (context, log) => GateLogTile(log: log),
-          ),
-        ),
+    return PeriodLogView<GateLogEntry>(
+      reloadKey: '$_logFilter|$_version',
+      load: (page) => EstateApi.instance.logs(action: action, result: result, page: page),
+      timeOf: (log) => log.time,
+      filterRow: FilterChips(
+        labels: _logFilters.keys.toList(),
+        selected: _logFilter,
+        onSelected: (f) => setState(() => _logFilter = f),
+      ),
+      buildStats: (items) => [
+        PeriodStat('In', items.where((l) => !l.isDenied && !l.isExit).length, AppColors.success),
+        PeriodStat('Out', items.where((l) => !l.isDenied && l.isExit).length, AppColors.textSecondary),
+        PeriodStat('Refused', items.where((l) => l.isDenied).length, AppColors.error),
       ],
+      emptyTitle: 'Nothing recorded',
+      itemBuilder: (context, log) => GateLogTile(log: log),
     );
   }
 

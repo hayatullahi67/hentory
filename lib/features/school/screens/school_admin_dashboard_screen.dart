@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/period_log_view.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../notifications/notification_bell_button.dart';
@@ -27,7 +28,7 @@ class SchoolAdminDashboardScreen extends StatefulWidget {
 
 class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen> {
   static const _studentFilters = {'Enrolled': 'active', 'Pending': 'pending', 'Withdrawn': 'withdrawn', 'Rejected': 'rejected'};
-  static const _staffFilters = {'Teachers': 'teacher', 'Parents': 'parent', 'Security': 'school_security'};
+  static const _staffFilters = {'Teachers': 'teacher', 'Parents': 'parent', 'Portal': 'school_security'};
   static const _logFilters = {'All': (null, null), 'Arrivals': ('arrival', 'success'), 'Releases': ('release', 'success'), 'Refused': (null, 'denied')};
 
   int _currentIndex = 0;
@@ -46,6 +47,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
   String _staffFilter = 'Teachers';
   String _staffSearch = '';
   String _logFilter = 'All';
+  String _logSearch = '';
   Timer? _debounce;
 
   @override
@@ -172,6 +174,27 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
             ),
             const SizedBox(height: 16),
           ],
+          if (dashboard != null && dashboard.count('classes') == 0) ...[
+            Material(
+              color: AppColors.brandRed.withValues(alpha: 0.12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: AppColors.brandRed.withValues(alpha: 0.45)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                onTap: () => _open(const SchoolClassesScreen()),
+                leading: const Icon(Icons.class_rounded, color: AppColors.brandRed),
+                title: const Text('Add your school\'s classes', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text(
+                  'Tap here to add classes first so you can enrol students and assign teachers.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.brandRed),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (dashboard == null && _dashboardError != null)
             EmptyState.error(_dashboardError!, onRetry: _refresh)
           else ...[
@@ -204,12 +227,23 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
                   child: StatsCard(
                     label: 'Staff',
                     value: dashboard == null ? '–' : '${dashboard.count('teachers') + dashboard.count('security')}',
-                    subtext: dashboard == null ? null : '${dashboard.count('teachers')} teachers • ${dashboard.count('security')} security',
+                    subtext: dashboard == null ? null : '${dashboard.count('teachers')} teachers • ${dashboard.count('security')} portal',
                     onTap: () => setState(() => _currentIndex = 3),
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: StatsCard(label: 'Classes', value: n('classes'), subtext: dashboard == null ? null : '${dashboard.count('parents')} parents', onTap: () => _open(const SchoolClassesScreen()))),
+                Expanded(
+                  child: StatsCard(
+                    label: 'Classes',
+                    value: n('classes'),
+                    subtext: dashboard == null
+                        ? null
+                        : dashboard.count('classes') == 0
+                            ? 'Tap to add classes'
+                            : '${dashboard.count('parents')} parents',
+                    onTap: () => _open(const SchoolClassesScreen()),
+                  ),
+                ),
               ],
             ),
           ],
@@ -217,19 +251,19 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
           const SectionLabel('QUICK ACTIONS'),
           Row(
             children: [
+              Expanded(child: _quickAction(Icons.class_rounded, 'Add Class', () => _open(const SchoolClassesScreen()))),
+              const SizedBox(width: 10),
               Expanded(child: _quickAction(Icons.person_add_rounded, 'Add Student', () async {
                 if (await showEnrolStudentSheet(context)) _changed();
-              })),
-              const SizedBox(width: 10),
-              Expanded(child: _quickAction(Icons.badge_rounded, 'Create User', () async {
-                if (await showCreateSchoolUserSheet(context)) _changed();
               })),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: _quickAction(Icons.class_rounded, 'Classes', () => _open(const SchoolClassesScreen()))),
+              Expanded(child: _quickAction(Icons.badge_rounded, 'Create User', () async {
+                if (await showCreateSchoolUserSheet(context)) _changed();
+              })),
               const SizedBox(width: 10),
               Expanded(child: _quickAction(Icons.campaign_rounded, 'Send Alert', () => _open(const SchoolNoticesScreen(canPost: true, canDeleteAny: true)))),
             ],
@@ -536,7 +570,7 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
                 subtitle: Text(
                   switch (member.role) {
                     'teacher' => member.className ?? 'No class assigned',
-                    'parent' => '${member.childrenCount} child${member.childrenCount == 1 ? '' : 'ren'} • ${member.email}',
+                    'parent' => '${member.childrenCount} student${member.childrenCount == 1 ? '' : 's'} • ${member.email}',
                     _ => [member.assignedGate ?? 'No gate', member.shift ?? 'No shift'].join(' • '),
                   },
                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
@@ -557,21 +591,39 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
 
   Widget _buildLogsTab() {
     final (action, result) = _logFilters[_logFilter]!;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: FilterChips(labels: _logFilters.keys.toList(), selected: _logFilter, onSelected: (f) => setState(() => _logFilter = f)),
+    return PeriodLogView<SchoolGateLogEntry>(
+      reloadKey: '$_logFilter|$_logSearch|$_version',
+      load: (page) => SchoolApi.instance.logs(
+        action: action,
+        result: result,
+        search: _logSearch.isEmpty ? null : _logSearch,
+        page: page,
+      ),
+      timeOf: (log) => log.time,
+      searchBar: TextField(
+        decoration: const InputDecoration(
+          hintText: 'Search student name or code',
+          prefixIcon: Icon(Icons.search_rounded),
         ),
-        Expanded(
-          child: PagedList<SchoolGateLogEntry>(
-            reloadKey: '$_logFilter|$_version',
-            load: (page) => SchoolApi.instance.logs(action: action, result: result, page: page),
-            empty: const EmptyState(icon: Icons.receipt_long_outlined, title: 'No gate activity yet'),
-            itemBuilder: (context, log) => SchoolGateLogTile(log: log),
-          ),
-        ),
+        onChanged: (value) {
+          _debounce?.cancel();
+          _debounce = Timer(const Duration(milliseconds: 400), () {
+            if (mounted) setState(() => _logSearch = value.trim());
+          });
+        },
+      ),
+      filterRow: FilterChips(
+        labels: _logFilters.keys.toList(),
+        selected: _logFilter,
+        onSelected: (f) => setState(() => _logFilter = f),
+      ),
+      buildStats: (items) => [
+        PeriodStat('In', items.where((l) => !l.isDenied && !l.isRelease).length, AppColors.success),
+        PeriodStat('Out', items.where((l) => !l.isDenied && l.isRelease).length, AppColors.textSecondary),
+        PeriodStat('Refused', items.where((l) => l.isDenied).length, AppColors.error),
       ],
+      emptyTitle: 'No gate activity',
+      itemBuilder: (context, log) => SchoolGateLogTile(log: log),
     );
   }
 

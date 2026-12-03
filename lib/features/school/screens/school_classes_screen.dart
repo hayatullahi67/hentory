@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../data/school_api.dart';
 import '../data/school_models.dart';
@@ -41,22 +42,48 @@ class _SchoolClassesScreenState extends State<SchoolClassesScreen> {
 
   Future<String?> _askText({required String title, required String label, String initial = '', String? hint, String? help}) {
     final controller = TextEditingController(text: initial);
-    return showDialog<String>(
+    return showModalBottomSheet<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(controller: controller, autofocus: true, decoration: InputDecoration(labelText: label, hintText: hint)),
-            if (help != null) ...[const SizedBox(height: 8), Text(help, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))],
-          ],
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (value) => Navigator.pop(context, value),
+                decoration: InputDecoration(labelText: label, hintText: hint),
+              ),
+              if (help != null) ...[
+                const SizedBox(height: 8),
+                Text(help, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              ],
+              const SizedBox(height: 20),
+              AppButton(text: 'Save', onPressed: () => Navigator.pop(context, controller.text)),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('Save')),
-        ],
       ),
     );
   }

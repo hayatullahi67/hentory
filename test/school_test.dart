@@ -100,8 +100,9 @@ void main() {
       expect(pass.relationshipLabel, 'Uncle');
       expect(pass.canRevoke, isTrue);
       final text = pass.shareText(schoolName: 'Excellent Glory School');
-      expect(text, contains('Pickup code: PICK22'));
+      expect(text, contains('Your one-time Hentory pickup code :PICK22'));
       expect(text, contains('David Okafor'));
+      expect(text, contains('Service delivered by Hentory'));
       expect(PickupPass.fromJson(pickupJson(status: 'used')).statusLabel, 'Used');
     });
 
@@ -211,10 +212,10 @@ void main() {
       signInAs('parent');
       await tester.pumpWidget(app(const ParentDashboardScreen()));
       await tester.pump();
-      for (final tab in ['Children', 'Pickups', 'Activity', 'Profile']) {
+      for (final tab in ['Students', 'Pickups', 'Activity', 'Profile']) {
         expect(find.text(tab), findsWidgets);
       }
-      expect(find.text('Enrol a Child'), findsOneWidget);
+      expect(find.text('Enrol a Student'), findsOneWidget);
       expect(find.text('Pickup Pass'), findsOneWidget);
     });
 

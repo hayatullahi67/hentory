@@ -197,13 +197,17 @@ class VisitorPass {
 
   /// What the visitor is sent so they can leave.
   String exitShareText({required String estateName}) => [
-        'Hi $visitorName,',
-        'Your exit code is: $exitCode',
+        'Hello $visitorName,',
         '',
-        'Show it at the gate of $estateName when you leave.',
-        if (exitCodeValidTo != null) 'Valid until: ${_shareMoment(exitCodeValidTo!)}',
+        'Your one-time Hentory exit code :$exitCode',
         '',
-        'Powered by Hentory',
+        'Address: $estateName',
+        if (exitCodeValidTo != null) 'Valid until: ${formatMoment(exitCodeValidTo!)}',
+        '',
+        'To use Hentory in your community or school, please contact: hentoryapp@gmail.com',
+        '',
+        '',
+        'Service delivered by Hentory',
       ].join('\n');
 
   /// The window has not started yet.
@@ -224,23 +228,19 @@ class VisitorPass {
       if (!address.toLowerCase().contains(town.toLowerCase())) town,
     ].where((part) => part.isNotEmpty).join(', ');
     return [
-      'Hi $visitorName,',
-      'Your one-time code is: $code',
+      'Hello $visitorName,',
       '',
-      'Location: $location',
-      'From: ${_shareMoment(validFrom)}',
-      'To: ${_shareMoment(validTo)}',
+      'Your one-time Hentory code :$code',
       '',
-      'Powered by Hentory',
+      'Address: $location',
+      'Valid: $windowText',
+      '',
+      'To use Hentory in your community or school, please contact: hentoryapp@gmail.com',
+      '',
+      '',
+      'Service delivered by Hentory',
     ].join('\n');
   }
-}
-
-/// "16/10/2026, 09:00 PM"
-String _shareMoment(DateTime t) {
-  String two(int n) => n.toString().padLeft(2, '0');
-  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  return '${two(t.day)}/${two(t.month)}/${t.year}, ${two(hour)}:${two(t.minute)} ${t.hour < 12 ? 'AM' : 'PM'}';
 }
 
 /// What the gate learned about a scanned or typed code.
@@ -485,7 +485,7 @@ class EstateMember {
   }
 
   bool get isSecurity => role == 'estate_security';
-  String get roleLabel => isSecurity ? 'Estate Security' : 'Resident';
+  String get roleLabel => isSecurity ? 'Estate Portal' : 'Resident';
 
   String get initials {
     final parts = fullName.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();

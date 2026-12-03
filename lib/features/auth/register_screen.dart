@@ -658,7 +658,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             divider,
             _pickerField(
               label: 'Select School',
-              hint: _selectedRole == UserRole.parent ? "Your child's school" : 'The school you guard',
+              hint: _selectedRole == UserRole.parent ? "Your student's school" : 'The school you guard',
               value: _school,
               onTap: _pickSchool,
               icon: Icons.school_rounded,
@@ -668,7 +668,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               const Padding(
                 padding: EdgeInsets.only(top: 10),
                 child: Text(
-                  'Once the school approves you, you can add your children from your dashboard.',
+                  'Once the school approves you, you can add your students from your dashboard.',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
               )

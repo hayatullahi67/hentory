@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../core/services/account_service.dart';
+import '../../../core/services/qr_share_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/detail_widgets.dart';
 import '../../../core/widgets/list_ui.dart';
@@ -161,7 +161,21 @@ class _PickupPassSheetState extends State<_PickupPassSheet> {
 
   Future<void> _share() async {
     final school = AccountService.instance.activeMembership?.organization.name ?? 'the school';
-    await SharePlus.instance.share(ShareParams(text: widget.pass.shareText(schoolName: school), subject: 'Pickup pass for ${widget.pass.studentName}'));
+    final pass = widget.pass;
+    try {
+      await QrShareService.shareQrJpeg(
+        qrData: pass.qrData,
+        code: pass.code,
+        title: 'Pickup Pass',
+        subtitle: '${pass.studentName} (${pass.className}) • Collector: ${pass.collectorName}',
+        footer: '$school • ${pass.windowText}',
+        fileName: 'pickup-pass-${pass.code}',
+        text: pass.shareText(schoolName: school),
+        subject: 'Pickup pass for ${pass.studentName}',
+      );
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    }
   }
 
   Future<void> _revoke() async {
@@ -207,7 +221,7 @@ class _PickupPassSheetState extends State<_PickupPassSheet> {
             Center(child: CodeQr(data: pass.qrData, code: pass.code, faded: !usable)),
             const SizedBox(height: 16),
             DetailsBox(rows: {
-              'Child': '${pass.studentName} (${pass.className})',
+              'Student': '${pass.studentName} (${pass.className})',
               'Collector': '${pass.collectorName} • ${pass.relationshipLabel}',
               'Phone': pass.collectorPhone,
               'Valid': pass.windowText,

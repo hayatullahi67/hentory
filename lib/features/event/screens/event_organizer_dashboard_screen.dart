@@ -142,7 +142,7 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
                 const SizedBox(width: 10),
                 Expanded(child: StatsCard(label: 'All Events', value: n((d) => d.totalEvents), subtext: dashboard == null ? null : '${dashboard.activeEvents} active')),
                 const SizedBox(width: 10),
-                Expanded(child: StatsCard(label: 'Security', value: n((d) => d.securityTeam), subtext: 'Door team', onTap: () => setState(() => _currentIndex = 2))),
+                Expanded(child: StatsCard(label: 'Portal', value: n((d) => d.securityTeam), subtext: 'Door team', onTap: () => setState(() => _currentIndex = 2))),
               ],
             ),
             const SizedBox(height: 22),
@@ -158,7 +158,7 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
             else ...[
               EventCard(event: focus, onTap: () => _openEvent(focus.id)),
               if (focus.securityAssigned != null)
-                Text('${focus.securityAssigned} security officer(s) on this event',
+                Text('${focus.securityAssigned} portal officer(s) on this event',
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               if (focus.isActive) ...[
                 const SizedBox(height: 12),

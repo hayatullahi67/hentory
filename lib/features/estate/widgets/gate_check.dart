@@ -15,8 +15,14 @@ Future<bool> runGateCheck(BuildContext context, String code) async {
   final navigator = Navigator.of(context);
   showWaiting(context);
   GateLookup lookup;
+  String? autoMessage;
   try {
     lookup = await EstateApi.instance.lookup(code);
+    if (lookup.pass != null && lookup.canAdmit) {
+      autoMessage = await EstateApi.instance.admit(lookup.pass!.id);
+    } else if (lookup.pass != null && lookup.canLetOut) {
+      autoMessage = await EstateApi.instance.letOut(lookup.pass!.id, code);
+    }
   } catch (error) {
     navigator.pop();
     if (context.mounted) showErrorSnack(context, error);
@@ -29,11 +35,12 @@ Future<bool> runGateCheck(BuildContext context, String code) async {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: true,
     backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _GateResultSheet(lookup: lookup, code: code),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => _GateResultSheet(lookup: lookup, code: code, autoMessage: autoMessage),
   );
-  return changed ?? false;
+  return (changed ?? false) || autoMessage != null;
 }
 
 class _GateResultSheet extends StatefulWidget {
@@ -42,7 +49,10 @@ class _GateResultSheet extends StatefulWidget {
   /// What the officer scanned or typed; an exit code is sent back to let the visitor out.
   final String code;
 
-  const _GateResultSheet({required this.lookup, required this.code});
+  /// Non-null when scanning automatically checked the visitor in or out.
+  final String? autoMessage;
+
+  const _GateResultSheet({required this.lookup, required this.code, this.autoMessage});
 
   @override
   State<_GateResultSheet> createState() => _GateResultSheetState();
@@ -114,30 +124,34 @@ class _GateResultSheetState extends State<_GateResultSheet> {
   @override
   Widget build(BuildContext context) {
     final lookup = widget.lookup;
+    final autoMessage = widget.autoMessage;
+    final autoCompleted = autoMessage != null;
     final pass = lookup.pass;
-    final ok = lookup.canAdmit || lookup.canLetOut;
+    final ok = lookup.canAdmit || lookup.canLetOut || autoCompleted;
     final color = ok ? AppColors.success : (lookup.verdict == 'not_yet_valid' ? AppColors.pending : AppColors.error);
     final icon = ok
         ? (lookup.isExit ? Icons.logout_rounded : Icons.verified_rounded)
         : (lookup.verdict == 'not_yet_valid' ? Icons.schedule_rounded : Icons.gpp_bad_rounded);
-    final title = lookup.isExit
-        ? switch (lookup.verdict) {
-            'valid' => 'Valid Exit Code',
-            'expired' => 'Exit Code Expired',
-            _ => 'Already Left',
-          }
-        : switch (lookup.verdict) {
-            'valid' => 'Valid Code',
-            'not_yet_valid' => 'Not Valid Yet',
-            'expired' => 'Code Expired',
-            'already_used' => pass?.status == PassStatus.checkedIn ? 'Visitor Is Inside' : 'Already Used',
-            'revoked' => 'Code Revoked',
-            _ => 'Not Recognised',
-          };
+    final title = autoCompleted
+        ? (lookup.isExit ? 'Visitor Checked Out' : 'Visitor Checked In')
+        : lookup.isExit
+            ? switch (lookup.verdict) {
+                'valid' => 'Valid Exit Code',
+                'expired' => 'Exit Code Expired',
+                _ => 'Already Left',
+              }
+            : switch (lookup.verdict) {
+                'valid' => 'Valid Code',
+                'not_yet_valid' => 'Not Valid Yet',
+                'expired' => 'Code Expired',
+                'already_used' => pass?.status == PassStatus.checkedIn ? 'Visitor Is Inside' : 'Already Used',
+                'revoked' => 'Code Revoked',
+                _ => 'Not Recognised',
+              };
 
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -153,7 +167,7 @@ class _GateResultSheetState extends State<_GateResultSheet> {
             const SizedBox(height: 14),
             Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color), textAlign: TextAlign.center),
             const SizedBox(height: 6),
-            Text(lookup.message, style: const TextStyle(color: AppColors.textSecondary), textAlign: TextAlign.center),
+            Text(autoMessage ?? lookup.message, style: const TextStyle(color: AppColors.textSecondary), textAlign: TextAlign.center),
             if (pass != null) ...[
               const SizedBox(height: 18),
               Container(
@@ -183,7 +197,18 @@ class _GateResultSheetState extends State<_GateResultSheet> {
               ),
             ],
             const SizedBox(height: 20),
-            if (lookup.canLetOut && pass != null)
+            if (autoCompleted)
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Done'),
+              )
+            else if (lookup.canLetOut && pass != null)
               ElevatedButton.icon(
                 onPressed: _busy ? null : _letOut,
                 icon: _busy

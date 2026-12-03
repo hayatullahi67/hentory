@@ -56,83 +56,97 @@ class _LoginScreenState extends State<LoginScreen> {
             : null,
         title: const Text('Account Login'),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 24.0),
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.translucent,
+        child: SafeArea(
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 24),
-                const Text(
-                  'Welcome Back',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Enter your credentials to access your portal',
-                  style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 36),
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 24),
+                        const Text(
+                          'Welcome Back',
+                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Enter your credentials to access your portal',
+                          style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 32),
 
-                AppTextField(
-                  labelText: 'Email Address or Phone Number',
-                  hintText: 'e.g. name@domain.com or +234...',
-                  controller: _identifierController,
-                  keyboardType: TextInputType.emailAddress,
-                  prefixIcon: Icons.person_rounded,
-                  validator: (val) =>
-                      val == null || val.trim().isEmpty ? 'Please enter your email or phone number' : null,
-                ),
-                const SizedBox(height: 20),
+                        AppTextField(
+                          labelText: 'Email Address or Phone Number',
+                          hintText: 'e.g. name@domain.com or +234...',
+                          controller: _identifierController,
+                          keyboardType: TextInputType.emailAddress,
+                          prefixIcon: Icons.person_rounded,
+                          validator: (val) =>
+                              val == null || val.trim().isEmpty ? 'Please enter your email or phone number' : null,
+                        ),
+                        const SizedBox(height: 20),
 
-                AppTextField(
-                  labelText: 'Password',
-                  hintText: 'Enter your password',
-                  controller: _passwordController,
-                  isPassword: true,
-                  textInputAction: TextInputAction.done,
-                  prefixIcon: Icons.lock_outline_rounded,
-                  validator: (val) => val == null || val.isEmpty ? 'Please enter your password' : null,
-                ),
-                const SizedBox(height: 12),
+                        AppTextField(
+                          labelText: 'Password',
+                          hintText: 'Enter your password',
+                          controller: _passwordController,
+                          isPassword: true,
+                          textInputAction: TextInputAction.done,
+                          prefixIcon: Icons.lock_outline_rounded,
+                          onFieldSubmitted: (_) => _isLoading ? null : _handleLogin(),
+                          validator: (val) => val == null || val.isEmpty ? 'Please enter your password' : null,
+                        ),
+                        const SizedBox(height: 12),
 
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialEmail: _identifierController.text)),
-                    ),
-                    child: const Text(
-                      'Forgot Password?',
-                      style: TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold, fontSize: 13),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialEmail: _identifierController.text)),
+                            ),
+                            child: const Text(
+                              'Forgot Password?',
+                              style: TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text("Don't have an account? ", style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                            GestureDetector(
+                              onTap: () => Navigator.pushNamed(context, AuthRoutes.register),
+                              child: const Text(
+                                'Register now',
+                                style: TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
-
-                AppButton(text: 'Sign In', isLoading: _isLoading, onPressed: _handleLogin),
-                const SizedBox(height: 24),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text("Don't have an account? ", style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                    GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, AuthRoutes.register),
-                      child: const Text(
-                        'Register now',
-                        style: TextStyle(color: AppColors.brandRed, fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                    ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                  child: AppButton(text: 'Sign In', isLoading: _isLoading, onPressed: _handleLogin),
                 ),
-                const SizedBox(height: 24),
               ],
             ),
           ),

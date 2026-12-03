@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/constants/enums.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/list_ui.dart';
@@ -47,14 +48,204 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     }
   }
 
+  Future<void> _activateWithPlan() async {
+    final organization = _details!.organization;
+    final choice = await _showActivationPlanSheet(organization);
+    if (choice == null) return;
+    setState(() => _busy = true);
+    try {
+      await AdminApi.instance.setOrganizationStatus(
+        organization.id,
+        'active',
+        expiresAt: choice.expiresAt,
+        durationValue: choice.durationValue,
+        durationUnit: choice.durationUnit?.key,
+      );
+      if (!mounted) return;
+      _changed = true;
+      final expiryNote = choice.expiresAt == null ? '' : ' (expires ${formatMoment(choice.expiresAt!)})';
+      showSuccessSnack(context, '${organization.name} is now active$expiryNote.');
+      await _load();
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<({DateTime? expiresAt, int? durationValue, PlanDurationUnit? durationUnit})?> _showActivationPlanSheet(
+    PlatformOrganization organization,
+  ) {
+    final formKey = GlobalKey<FormState>();
+    final amountController = TextEditingController(text: '30');
+    var hasExpiration = true;
+    var unit = PlanDurationUnit.days;
+
+    return showModalBottomSheet<({DateTime? expiresAt, int? durationValue, PlanDurationUnit? durationUnit})>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final parsedAmount = int.tryParse(amountController.text.trim());
+          final previewExpiry = (hasExpiration && parsedAmount != null && parsedAmount > 0)
+              ? unit.addTo(DateTime.now(), parsedAmount)
+              : null;
+
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  organization.status == 'active'
+                                      ? 'Update Plan Expiration'
+                                      : 'Activate ${organization.name}',
+                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${organization.admin.fullName} will be notified and can sign in immediately.',
+                                  style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        activeThumbColor: AppColors.brandRed,
+                        title: const Text('Set plan expiration', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                        subtitle: Text(
+                          hasExpiration ? 'Enter duration and choose unit below' : 'No expiration date (active until suspended)',
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                        value: hasExpiration,
+                        onChanged: (value) => setSheetState(() => hasExpiration = value),
+                      ),
+                      if (hasExpiration) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextFormField(
+                                controller: amountController,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                decoration: const InputDecoration(
+                                  labelText: 'Duration',
+                                  hintText: 'e.g. 7',
+                                ),
+                                onChanged: (_) => setSheetState(() {}),
+                                validator: (value) {
+                                  final n = int.tryParse((value ?? '').trim());
+                                  if (n == null || n < 1) return 'Enter 1 or more';
+                                  return null;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 3,
+                              child: DropdownButtonFormField<PlanDurationUnit>(
+                                initialValue: unit,
+                                dropdownColor: AppColors.surface,
+                                decoration: const InputDecoration(labelText: 'Unit'),
+                                items: PlanDurationUnit.values
+                                    .map((u) => DropdownMenuItem(value: u, child: Text(u.label)))
+                                    .toList(),
+                                onChanged: (value) {
+                                  if (value != null) setSheetState(() => unit = value);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (previewExpiry != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.event_available_rounded, size: 18, color: AppColors.success),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Expires on ${formatMoment(previewExpiry)}',
+                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                      const SizedBox(height: 20),
+                      AppButton(
+                        text: organization.status == 'active'
+                            ? 'Save Plan'
+                            : organization.status == 'pending'
+                                ? 'Activate'
+                                : 'Reactivate',
+                        icon: Icons.verified_rounded,
+                        onPressed: () {
+                          if (hasExpiration && !formKey.currentState!.validate()) return;
+                          if (!hasExpiration) {
+                            Navigator.pop(context, (expiresAt: null, durationValue: null, durationUnit: null));
+                            return;
+                          }
+                          final amount = int.parse(amountController.text.trim());
+                          final expiresAt = unit.addTo(DateTime.now(), amount);
+                          Navigator.pop(context, (expiresAt: expiresAt, durationValue: amount, durationUnit: unit));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _setStatus(String status) async {
+    if (status == 'active') {
+      await _activateWithPlan();
+      return;
+    }
     final organization = _details!.organization;
     final (title, message, label) = switch (status) {
-      'active' => (
-          'Activate ${organization.name}?',
-          '${organization.admin.fullName} will be told and can sign in and start using Hentory.',
-          'Activate',
-        ),
       'suspended' => (
           'Suspend ${organization.name}?',
           'Everyone in it is signed out and cannot use it until you reactivate it.',
@@ -66,14 +257,14 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
           'Reject',
         ),
     };
-    final sure = await confirmAction(context, title: title, message: message, confirmLabel: label, destructive: status != 'active');
+    final sure = await confirmAction(context, title: title, message: message, confirmLabel: label, destructive: true);
     if (!sure) return;
     setState(() => _busy = true);
     try {
       await AdminApi.instance.setOrganizationStatus(organization.id, status);
       if (!mounted) return;
       _changed = true;
-      showSuccessSnack(context, '${organization.name} is now ${status == 'active' ? 'active' : status}.');
+      showSuccessSnack(context, '${organization.name} is now $status.');
       await _load();
     } catch (error) {
       if (mounted) showErrorSnack(context, error);
@@ -139,6 +330,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
         const SizedBox(height: 20),
         _card([
           if (organization.place != null) _row(Icons.place_outlined, 'Location', organization.place!),
+          if (organization.expiresAt != null) _row(Icons.event_available_rounded, 'Plan expires', formatMoment(organization.expiresAt!)),
           if (organization.totalHouses != null) _row(Icons.home_work_outlined, 'Houses (declared)', '${organization.totalHouses}'),
           if (organization.schoolType != null) _row(Icons.category_outlined, 'School type', capitalize(organization.schoolType!)),
           if (organization.description != null) _row(Icons.notes_rounded, 'Description', organization.description!),
@@ -175,8 +367,15 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
               icon: Icons.verified_rounded,
               onPressed: () => _setStatus('active'),
             ),
-          if (organization.status == 'active')
+          if (organization.status == 'active') ...[
+            AppButton(
+              text: 'Update Plan Expiration',
+              icon: Icons.event_repeat_rounded,
+              onPressed: _activateWithPlan,
+            ),
+            const SizedBox(height: 10),
             AppButton(text: 'Suspend', icon: Icons.pause_circle_outline_rounded, isSecondary: true, onPressed: () => _setStatus('suspended')),
+          ],
           if (organization.status == 'pending') ...[
             const SizedBox(height: 10),
             AppButton(text: 'Reject', icon: Icons.block_rounded, isSecondary: true, onPressed: () => _setStatus('rejected')),

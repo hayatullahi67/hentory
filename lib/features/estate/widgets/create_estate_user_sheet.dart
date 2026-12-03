@@ -136,7 +136,7 @@ class _CreateEstateUserSheetState extends State<_CreateEstateUserSheet> {
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: false, label: Text('Resident'), icon: Icon(Icons.home_rounded)),
-                  ButtonSegment(value: true, label: Text('Security'), icon: Icon(Icons.shield_rounded)),
+                  ButtonSegment(value: true, label: Text('Portal'), icon: Icon(Icons.shield_rounded)),
                 ],
                 selected: {_security},
                 onSelectionChanged: (value) => setState(() => _security = value.first),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../core/services/account_service.dart';
+import '../../../core/services/qr_share_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/auth_flow.dart';
 import '../data/estate_api.dart';
@@ -49,17 +49,40 @@ class _VisitorPassSheetState extends State<_VisitorPassSheet> {
 
   Future<void> _share() async {
     final organization = AccountService.instance.activeMembership?.organization;
-    await SharePlus.instance.share(ShareParams(
-      text: _pass.shareText(estateName: _estateName, estateAddress: organization?.address, city: organization?.city),
-      subject: 'Your visitor code for $_estateName',
-    ));
+    try {
+      await QrShareService.shareQrJpeg(
+        qrData: _pass.qrData,
+        code: _pass.code,
+        title: 'Visitor Pass',
+        subtitle: '${_pass.visitorName} • ${_pass.house.label}',
+        footer: '$_estateName • ${_pass.windowText}',
+        fileName: 'visitor-pass-${_pass.code}',
+        text: _pass.shareText(estateName: _estateName, estateAddress: organization?.address, city: organization?.city),
+        subject: 'Your visitor code for $_estateName',
+      );
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    }
   }
 
   Future<void> _shareExitCode() async {
-    await SharePlus.instance.share(ShareParams(
-      text: _pass.exitShareText(estateName: _estateName),
-      subject: 'Your exit code for $_estateName',
-    ));
+    if (_pass.exitQrData == null || _pass.exitCode == null) return;
+    try {
+      await QrShareService.shareQrJpeg(
+        qrData: _pass.exitQrData!,
+        code: _pass.exitCode!,
+        title: 'Exit Code',
+        subtitle: '${_pass.visitorName} • ${_pass.house.label}',
+        footer: _pass.exitCodeValidTo != null
+            ? '$_estateName • Valid until ${formatPassTime(_pass.exitCodeValidTo!.toLocal())}'
+            : _estateName,
+        fileName: 'exit-code-${_pass.exitCode}',
+        text: _pass.exitShareText(estateName: _estateName),
+        subject: 'Your exit code for $_estateName',
+      );
+    } catch (error) {
+      if (mounted) showErrorSnack(context, error);
+    }
   }
 
   Future<void> _makeExitCode() async {

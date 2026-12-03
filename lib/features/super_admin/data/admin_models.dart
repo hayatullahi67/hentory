@@ -139,6 +139,44 @@ class OrganizationAdmin {
   }
 }
 
+/// Units available when Super Admin sets an organisation's plan expiration.
+enum PlanDurationUnit {
+  hours('hours', 'Hours'),
+  days('days', 'Days'),
+  weeks('weeks', 'Weeks'),
+  months('months', 'Months'),
+  years('years', 'Years');
+
+  final String key;
+  final String label;
+  const PlanDurationUnit(this.key, this.label);
+
+  /// Adds [amount] of this unit to [from], clamping day-of-month for months/years.
+  DateTime addTo(DateTime from, int amount) {
+    switch (this) {
+      case PlanDurationUnit.hours:
+        return from.add(Duration(hours: amount));
+      case PlanDurationUnit.days:
+        return from.add(Duration(days: amount));
+      case PlanDurationUnit.weeks:
+        return from.add(Duration(days: amount * 7));
+      case PlanDurationUnit.months:
+        return _addMonths(from, amount);
+      case PlanDurationUnit.years:
+        return _addMonths(from, amount * 12);
+    }
+  }
+
+  static DateTime _addMonths(DateTime from, int months) {
+    final totalMonths = (from.year * 12 + (from.month - 1)) + months;
+    final targetYear = totalMonths ~/ 12;
+    final targetMonth = (totalMonths % 12) + 1;
+    final lastDayOfMonth = DateTime(targetYear, targetMonth + 1, 0).day;
+    final clampedDay = from.day > lastDayOfMonth ? lastDayOfMonth : from.day;
+    return DateTime(targetYear, targetMonth, clampedDay, from.hour, from.minute, from.second);
+  }
+}
+
 /// An estate, school or event organiser, as the super admin sees it.
 class PlatformOrganization {
   final int id;
@@ -153,6 +191,7 @@ class PlatformOrganization {
   final OrganizationAdmin admin;
   final int memberCount;
   final DateTime createdAt;
+  final DateTime? expiresAt;
 
   const PlatformOrganization({
     required this.id,
@@ -167,6 +206,7 @@ class PlatformOrganization {
     this.schoolType,
     this.description,
     this.memberCount = 0,
+    this.expiresAt,
   });
 
   factory PlatformOrganization.fromJson(Map<String, dynamic> json) => PlatformOrganization(
@@ -182,6 +222,7 @@ class PlatformOrganization {
         admin: OrganizationAdmin.fromJson(json['admin']),
         memberCount: (json['memberCount'] as num?)?.toInt() ?? 0,
         createdAt: _date(json['createdAt']) ?? DateTime.now(),
+        expiresAt: _date(json['expiresAt'] ?? json['planExpiresAt']),
       );
 
   /// "1 Admiralty Way, Lagos" or the school's location.

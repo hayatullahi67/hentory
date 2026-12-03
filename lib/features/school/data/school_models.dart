@@ -16,8 +16,8 @@ String schoolDay(DateTime day) =>
 /// How a child may leave school.
 enum ReleaseMode {
   authorizedPickup('authorized_pickup', 'Pickup pass only', 'Only someone with a pickup pass from a parent can collect them.'),
-  selfRelease('self_release', 'May leave alone', 'The child can walk out on their own after school.'),
-  schoolBus('school_bus', 'School bus', 'The child goes home on the school bus.');
+  selfRelease('self_release', 'May leave alone', 'The student can walk out on their own after school.'),
+  schoolBus('school_bus', 'School bus', 'The student goes home on the school bus.');
 
   final String key;
   final String label;
@@ -246,12 +246,18 @@ class PickupPass {
 
   /// What the collector is sent when the pass is shared.
   String shareText({required String schoolName}) => [
-        'Hello $collectorName, you are authorised to collect $studentName ($className) from $schoolName.',
+        'Hello $collectorName,',
         '',
-        'Pickup code: $code',
+        'Your one-time Hentory pickup code :$code',
+        '',
+        'Student: $studentName ($className)',
+        'School: $schoolName',
         'Valid: $windowText',
         '',
-        'Show this code or its QR to the school security at the gate. It works once, only within that time.',
+        'To use Hentory in your community or school, please contact: hentoryapp@gmail.com',
+        '',
+        '',
+        'Service delivered by Hentory',
       ].join('\n');
 }
 

@@ -112,7 +112,7 @@ class _CreateSchoolUserSheetState extends State<_CreateSchoolUserSheet> {
                 segments: const [
                   ButtonSegment(value: 'teacher', label: Text('Teacher')),
                   ButtonSegment(value: 'parent', label: Text('Parent')),
-                  ButtonSegment(value: 'school_security', label: Text('Security')),
+                  ButtonSegment(value: 'school_security', label: Text('Portal')),
                 ],
                 selected: {_role},
                 onSelectionChanged: (value) => setState(() => _role = value.first),

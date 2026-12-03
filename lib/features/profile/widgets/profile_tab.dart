@@ -3,6 +3,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import 'profile_summary_card.dart';
+import 'support_contact_sheet.dart';
 
 /// The "Profile" tab of a dashboard: the real profile card, switching
 /// accounts, any extra links the dashboard adds, and signing out.
@@ -26,6 +27,13 @@ class ProfileTab extends StatelessWidget {
           onTap: () => AccountSwitcherSheet.show(context),
         ),
         for (final widget in extra) ...[const SizedBox(height: 10), widget],
+        const SizedBox(height: 10),
+        _LinkCard(
+          icon: Icons.support_agent_rounded,
+          title: 'Help & Support',
+          subtitle: 'Lodge a complaint or contact Hentory Admin',
+          onTap: () => showSupportContactSheet(context),
+        ),
         const SizedBox(height: 24),
         AppButton(
           text: 'Sign Out',

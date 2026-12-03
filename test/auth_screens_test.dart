@@ -94,7 +94,7 @@ void main() {
     await tester.pumpWidget(app(const RegisterScreen()));
     await tester.pumpAndSettle();
     await fillStep1(tester);
-    await chooseRole(tester, 'Estate Resident', 'Estate Security');
+    await chooseRole(tester, 'Estate Resident', 'Estate Portal');
 
     expect(find.text('Select Estate'), findsOneWidget);
     expect(find.textContaining('Guard ID'), findsNothing);
@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Teacher'), findsWidgets);
     expect(find.text('Parent'), findsWidgets);
-    expect(find.text('School Security'), findsWidgets);
+    expect(find.text('School Portal'), findsWidgets);
     await tester.tap(find.text('Teacher').last);
     await tester.pumpAndSettle();
 

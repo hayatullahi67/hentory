@@ -218,15 +218,20 @@ class Invitation {
 
   /// What the guest is sent when the invitation is shared.
   String shareText() => [
-        'Hello $guestName, you are invited to ${eventTitle ?? 'our event'}.',
-        if (eventStartsAt != null) 'When: ${_when(eventStartsAt!)}',
-        if (eventVenue != null) 'Where: $eventVenue',
+        'Hello $guestName,',
         '',
-        'Your invitation code: $code',
+        'Your one-time Hentory code :$code',
+        '',
+        if (eventTitle != null) 'Event: $eventTitle',
+        if (eventStartsAt != null) 'When: ${_when(eventStartsAt!)}',
+        if (eventVenue != null) 'Address: $eventVenue',
         partyLabel,
         if (tableAssignment != null) 'Table: $tableAssignment',
         '',
-        'Show this code or its QR at the door. It can be used once.',
+        'To use Hentory in your community or school, please contact: hentoryapp@gmail.com',
+        '',
+        '',
+        'Service delivered by Hentory',
       ].join('\n');
 
   static String _when(DateTime t) {

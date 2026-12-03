@@ -6,6 +6,7 @@ import '../../../core/constants/enums.dart';
 import '../../../core/models/account_models.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/services/directory_service.dart';
+import '../../../core/services/qr_share_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/private_photo.dart';
 import '../../../core/widgets/widgets.dart';
@@ -122,7 +123,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
       if (mounted) showErrorSnack(context, 'Could not open the camera or gallery. Allow Hentory to use them in your phone settings.');
       return;
     }
-    await _run(() => SchoolApi.instance.uploadStudentPhoto(student.id, bytes, fileName), 'Photo updated. Security sees it at the gate.');
+    await _run(() => SchoolApi.instance.uploadStudentPhoto(student.id, bytes, fileName), 'Photo updated. Portal sees it at the gate.');
   }
 
   Future<void> _changeReleaseMode() async {
@@ -134,7 +135,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(padding: EdgeInsets.all(16), child: Text('How may this child leave school?', style: TextStyle(fontWeight: FontWeight.bold))),
+            const Padding(padding: EdgeInsets.all(16), child: Text('How may this student leave school?', style: TextStyle(fontWeight: FontWeight.bold))),
             for (final mode in ReleaseMode.values)
               ListTile(
                 leading: Icon(
@@ -275,9 +276,54 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 CodeQr(data: student.qrData, code: student.code, size: 160),
                 const SizedBox(height: 8),
                 const Text(
-                  'Security scans this when the child arrives and, if allowed, when they leave on their own.',
+                  'Portal scans this when the student arrives and, if allowed, when they leave on their own.',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final school = AccountService.instance.activeMembership?.organization.name;
+                            try {
+                              await QrShareService.shareQrJpeg(
+                                qrData: student.qrData,
+                                code: student.code,
+                                title: 'Student Card',
+                                subtitle: '${student.fullName} • ${student.className}',
+                                footer: school,
+                                fileName: 'student-card-${student.code}',
+                                text: [
+                                  'Hello ${student.fullName},',
+                                  '',
+                                  'Your Hentory student code :${student.code}',
+                                  '',
+                                  'Class: ${student.className}',
+                                  if (school != null && school.isNotEmpty) 'School: $school',
+                                  '',
+                                  'To use Hentory in your community or school, please contact: hentoryapp@gmail.com',
+                                  '',
+                                  '',
+                                  'Service delivered by Hentory',
+                                ].join('\n'),
+                                subject: 'Student card for ${student.fullName}',
+                              );
+                            } catch (error) {
+                              if (mounted) showErrorSnack(context, error);
+                            }
+                          },
+                    icon: const Icon(Icons.share_rounded, size: 18),
+                    label: const Text('Share QR (JPEG)'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.textPrimary,
+                      side: const BorderSide(color: AppColors.border),
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -306,7 +352,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.directions_walk_rounded, color: AppColors.brandRed),
-            title: const Text('How the child leaves school', style: TextStyle(fontWeight: FontWeight.w600)),
+            title: const Text('How the student leaves school', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(student.releaseMode.label),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _busy ? null : _changeReleaseMode,

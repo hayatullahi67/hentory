@@ -107,8 +107,8 @@ class _CreatePickupPassScreenState extends State<CreatePickupPassScreen> {
                     padding: EdgeInsets.all(20),
                     child: EmptyState(
                       icon: Icons.child_care_rounded,
-                      title: 'No enrolled children yet',
-                      message: 'Pickup passes can be made once the school has approved your child.',
+                      title: 'No enrolled students yet',
+                      message: 'Pickup passes can be made once the school has approved your student.',
                     ),
                   )
                 : SingleChildScrollView(
@@ -127,12 +127,12 @@ class _CreatePickupPassScreenState extends State<CreatePickupPassScreen> {
                             initialValue: _studentId,
                             isExpanded: true,
                             dropdownColor: AppColors.surface,
-                            decoration: const InputDecoration(labelText: 'Child', prefixIcon: Icon(Icons.child_care_rounded, size: 20)),
+                            decoration: const InputDecoration(labelText: 'Student', prefixIcon: Icon(Icons.child_care_rounded, size: 20)),
                             items: children
                                 .map((c) => DropdownMenuItem(value: c.id, child: Text('${c.fullName} (${c.className})')))
                                 .toList(),
                             onChanged: (value) => setState(() => _studentId = value),
-                            validator: (value) => value == null ? 'Select the child' : null,
+                            validator: (value) => value == null ? 'Select the student' : null,
                           ),
                           const SizedBox(height: 14),
                           AppTextField(
@@ -172,7 +172,7 @@ class _CreatePickupPassScreenState extends State<CreatePickupPassScreen> {
                           ),
                           const SizedBox(height: 14),
                           AppTextField(
-                            labelText: 'Notes for security (optional)',
+                            labelText: 'Notes for portal (optional)',
                             hintText: 'e.g. Will come in a red car',
                             controller: _notesController,
                             prefixIcon: Icons.notes_rounded,

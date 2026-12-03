@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
+import '../../../core/services/qr_share_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/detail_widgets.dart';
 import '../../../core/widgets/list_ui.dart';
@@ -269,7 +269,22 @@ class _InvitationSheetState extends State<_InvitationSheet> {
             if (_busy) const Center(child: CircularProgressIndicator(color: AppColors.brandRed)),
             if (!_busy && usable)
               ElevatedButton.icon(
-                onPressed: () => SharePlus.instance.share(ShareParams(text: invitation.shareText(), subject: 'Your invitation')),
+                onPressed: () async {
+                  try {
+                    await QrShareService.shareQrJpeg(
+                      qrData: invitation.qrData,
+                      code: invitation.code,
+                      title: invitation.eventTitle ?? 'Event Invitation',
+                      subtitle: '${invitation.guestName} • ${invitation.categoryLabel}',
+                      footer: invitation.partyLabel,
+                      fileName: 'invitation-${invitation.code}',
+                      text: invitation.shareText(),
+                      subject: 'Your invitation',
+                    );
+                  } catch (error) {
+                    if (mounted) showErrorSnack(context, error);
+                  }
+                },
                 icon: const Icon(Icons.share_rounded, size: 18),
                 label: const Text('Share with Guest'),
                 style: ElevatedButton.styleFrom(
@@ -340,8 +355,12 @@ Future<bool> runDoorCheck(BuildContext context, String code, {int? eventId}) asy
   final navigator = Navigator.of(context);
   showWaiting(context);
   DoorLookup lookup;
+  String? autoCheckedInMessage;
   try {
     lookup = await EventApi.instance.lookup(code, eventId: eventId);
+    if (lookup.invitation != null && lookup.canCheckIn) {
+      autoCheckedInMessage = await EventApi.instance.checkIn(lookup.invitation!.id);
+    }
   } catch (error) {
     navigator.pop();
     if (context.mounted) showErrorSnack(context, error);
@@ -353,17 +372,19 @@ Future<bool> runDoorCheck(BuildContext context, String code, {int? eventId}) asy
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    showDragHandle: true,
     backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => _DoorSheet(lookup: lookup),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => _DoorSheet(lookup: lookup, autoCheckedInMessage: autoCheckedInMessage),
   );
-  return (changed ?? false) || !lookup.canCheckIn;
+  return (changed ?? false) || autoCheckedInMessage != null || !lookup.canCheckIn;
 }
 
 class _DoorSheet extends StatefulWidget {
   final DoorLookup lookup;
+  final String? autoCheckedInMessage;
 
-  const _DoorSheet({required this.lookup});
+  const _DoorSheet({required this.lookup, this.autoCheckedInMessage});
 
   @override
   State<_DoorSheet> createState() => _DoorSheetState();
@@ -405,20 +426,24 @@ class _DoorSheetState extends State<_DoorSheet> {
   @override
   Widget build(BuildContext context) {
     final lookup = widget.lookup;
+    final autoMessage = widget.autoCheckedInMessage;
+    final autoCheckedIn = autoMessage != null;
     final invitation = lookup.invitation;
-    final ok = lookup.canCheckIn;
+    final ok = lookup.canCheckIn || autoCheckedIn;
     final color = ok ? AppColors.success : AppColors.error;
-    final title = switch (lookup.verdict) {
-      'valid' => 'Welcome!',
-      'already_checked_in' => 'Already Checked In',
-      'cancelled' => 'Invitation Cancelled',
-      'wrong_event' => 'Wrong Event',
-      'event_not_active' => 'Event Not Active',
-      _ => 'Not Recognised',
-    };
+    final title = autoCheckedIn
+        ? 'Guest Checked In'
+        : switch (lookup.verdict) {
+            'valid' => 'Welcome!',
+            'already_checked_in' => 'Already Checked In',
+            'cancelled' => 'Invitation Cancelled',
+            'wrong_event' => 'Wrong Event',
+            'event_not_active' => 'Event Not Active',
+            _ => 'Not Recognised',
+          };
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -434,7 +459,7 @@ class _DoorSheetState extends State<_DoorSheet> {
             const SizedBox(height: 12),
             Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color), textAlign: TextAlign.center),
             const SizedBox(height: 4),
-            Text(lookup.message, style: const TextStyle(color: AppColors.textSecondary), textAlign: TextAlign.center),
+            Text(autoMessage ?? lookup.message, style: const TextStyle(color: AppColors.textSecondary), textAlign: TextAlign.center),
             if (invitation != null) ...[
               const SizedBox(height: 16),
               DetailsBox(rows: {
@@ -451,6 +476,17 @@ class _DoorSheetState extends State<_DoorSheet> {
             const SizedBox(height: 20),
             if (_busy)
               const Center(child: CircularProgressIndicator(color: AppColors.brandRed))
+            else if (autoCheckedIn)
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Done'),
+              )
             else if (ok && invitation != null) ...[
               ElevatedButton.icon(
                 onPressed: () => _act(() => EventApi.instance.checkIn(invitation.id)),

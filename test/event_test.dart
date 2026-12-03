@@ -91,8 +91,9 @@ void main() {
       expect(invitation.partyLabel, 'Admits 3 (guest + 2)');
       expect(invitation.eventTitle, 'Ola & Chioma Wedding Gala');
       final text = invitation.shareText();
-      expect(text, contains('Your invitation code: GUEST2'));
+      expect(text, contains('Your one-time Hentory code :GUEST2'));
       expect(text, contains('Table: VIP-A'));
+      expect(text, contains('Service delivered by Hentory'));
       expect(Invitation.fromJson(invitationJson(status: 'checked_in')).statusLabel, 'Arrived');
     });
 

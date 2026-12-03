@@ -87,7 +87,7 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
   Future<void> _setStatus(String status) async {
     final event = _event!;
     final (title, message, label) = switch (status) {
-      'cancelled' => ('Cancel ${event.title}?', 'Invitations stop working at the door. Your security team is not moved.', 'Cancel Event'),
+      'cancelled' => ('Cancel ${event.title}?', 'Invitations stop working at the door. Your portal team is not moved.', 'Cancel Event'),
       'completed' => ('Mark as completed?', 'The event is over: the door closes and the numbers are kept.', 'Complete'),
       _ => ('Reopen ${event.title}?', 'Invitations work at the door again.', 'Reopen'),
     };
