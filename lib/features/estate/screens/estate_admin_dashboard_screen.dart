@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../notifications/notification_bell_button.dart';
@@ -379,6 +380,18 @@ class _EstateAdminDashboardScreenState extends State<EstateAdminDashboardScreen>
                     subtext: dashboard == null ? null : '${dashboard.deniedToday} refused today',
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            DatedActivityChartCard<GateLogEntry>(
+              title: 'Gate Activity Statistics',
+              reloadKey: _version,
+              load: (page) => EstateApi.instance.logs(page: page),
+              timeOf: (log) => log.time,
+              buildBars: (items) => [
+                BarDatum(label: 'Entries', value: items.where((l) => !l.isDenied && !l.isExit).length, color: AppColors.success),
+                BarDatum(label: 'Exits', value: items.where((l) => !l.isDenied && l.isExit).length, color: AppColors.pending),
+                BarDatum(label: 'Refused', value: items.where((l) => l.isDenied).length, color: AppColors.error),
               ],
             ),
           ],

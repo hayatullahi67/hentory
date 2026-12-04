@@ -4,8 +4,8 @@ import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../data/school_api.dart';
 import '../data/school_models.dart';
-import '../widgets/attendance_marker.dart';
 import '../widgets/school_ui.dart';
+import 'class_attendance_log_screen.dart';
 
 /// The school's classes: their teachers, students and today's attendance.
 /// Teachers and parents choose from these, so they must exist first.
@@ -176,7 +176,7 @@ class _SchoolClassesScreenState extends State<SchoolClassesScreen> {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => Scaffold(appBar: AppBar(title: Text(schoolClass.name)), body: AttendanceMarker(classId: schoolClass.id)),
+                        builder: (_) => ClassAttendanceLogScreen(initialClassId: schoolClass.id),
                       ),
                     ),
                     title: Text(schoolClass.name, style: const TextStyle(fontWeight: FontWeight.bold)),

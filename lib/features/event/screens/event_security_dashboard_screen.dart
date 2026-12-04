@@ -5,6 +5,7 @@ import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
 import '../../../core/widgets/period_log_view.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -170,6 +171,17 @@ class _EventSecurityDashboardScreenState extends State<EventSecurityDashboardScr
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), side: const BorderSide(color: AppColors.border)),
               ),
             ],
+            const SizedBox(height: 20),
+            DatedActivityChartCard<DoorLogEntry>(
+              title: 'Door Check-in Statistics',
+              reloadKey: '$_version|${event.id}',
+              load: (page) => EventApi.instance.doorLogs(event.id, page: page),
+              timeOf: (log) => log.time,
+              buildBars: (items) => [
+                BarDatum(label: 'Checked In', value: items.where((l) => !l.isDenied && !l.isUndo).length, color: AppColors.success),
+                BarDatum(label: 'Refused', value: items.where((l) => l.isDenied).length, color: AppColors.error),
+              ],
+            ),
           ],
         ],
       ),

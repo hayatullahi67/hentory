@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/period_log_view.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../notifications/notification_bell_button.dart';
@@ -13,6 +14,7 @@ import '../data/school_models.dart';
 import '../widgets/create_school_user_sheet.dart';
 import '../widgets/enrol_student_sheet.dart';
 import '../widgets/school_ui.dart';
+import 'class_attendance_log_screen.dart';
 import 'school_classes_screen.dart';
 import 'school_notices_screen.dart';
 import 'student_detail_screen.dart';
@@ -265,7 +267,37 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
                 if (await showCreateSchoolUserSheet(context)) _changed();
               })),
               const SizedBox(width: 10),
+              Expanded(child: _quickAction(Icons.fact_check_rounded, 'Attendance Log', () => _open(const ClassAttendanceLogScreen()))),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               Expanded(child: _quickAction(Icons.campaign_rounded, 'Send Alert', () => _open(const SchoolNoticesScreen(canPost: true, canDeleteAny: true)))),
+            ],
+          ),
+          const SizedBox(height: 20),
+          if (dashboard != null) ...[
+            StatsBarChartCard(
+              title: 'Today\'s Attendance',
+              subtitle: '${dashboard.count('enrolledStudents')} enrolled students',
+              bars: [
+                BarDatum(label: 'Present', value: dashboard.count('presentToday'), color: AppColors.success),
+                BarDatum(label: 'Late', value: dashboard.count('lateToday'), color: AppColors.pending),
+                BarDatum(label: 'Absent', value: dashboard.count('absentToday'), color: AppColors.error),
+              ],
+            ),
+            const SizedBox(height: 14),
+          ],
+          DatedActivityChartCard<SchoolGateLogEntry>(
+            title: 'Gate Activity Statistics',
+            reloadKey: _version,
+            load: (page) => SchoolApi.instance.logs(page: page),
+            timeOf: (log) => log.time,
+            buildBars: (items) => [
+              BarDatum(label: 'Arrivals', value: items.where((l) => !l.isDenied && !l.isRelease).length, color: AppColors.success),
+              BarDatum(label: 'Releases', value: items.where((l) => !l.isDenied && l.isRelease).length, color: AppColors.pending),
+              BarDatum(label: 'Refused', value: items.where((l) => l.isDenied).length, color: AppColors.error),
             ],
           ),
         ],
@@ -657,6 +689,12 @@ class _SchoolAdminDashboardScreenState extends State<SchoolAdminDashboardScreen>
                   title: 'Classes',
                   subtitle: 'Add, rename and view classes and today\'s attendance',
                   onTap: () => _open(const SchoolClassesScreen()),
+                ),
+                ProfileLinkCard(
+                  icon: Icons.fact_check_rounded,
+                  title: 'Class Attendance Log',
+                  subtitle: 'View attendance records for any class by date',
+                  onTap: () => _open(const ClassAttendanceLogScreen()),
                 ),
                 ProfileLinkCard(
                   icon: Icons.campaign_rounded,

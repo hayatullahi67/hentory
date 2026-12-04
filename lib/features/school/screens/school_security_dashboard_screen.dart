@@ -5,6 +5,7 @@ import '../../../core/services/account_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
 import '../../../core/widgets/period_log_view.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -183,6 +184,18 @@ class _SchoolSecurityDashboardScreenState extends State<SchoolSecurityDashboardS
             'Arriving: scan the student card. Going home: scan the pickup pass (or the card, for students allowed to leave alone or by bus).',
             style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          DatedActivityChartCard<SchoolGateLogEntry>(
+            title: 'Gate Activity Statistics',
+            reloadKey: _version,
+            load: (page) => SchoolApi.instance.logs(page: page),
+            timeOf: (log) => log.time,
+            buildBars: (items) => [
+              BarDatum(label: 'Arrivals', value: items.where((l) => !l.isDenied && !l.isRelease).length, color: AppColors.success),
+              BarDatum(label: 'Releases', value: items.where((l) => !l.isDenied && l.isRelease).length, color: AppColors.pending),
+              BarDatum(label: 'Refused', value: items.where((l) => l.isDenied).length, color: AppColors.error),
+            ],
           ),
         ],
       ),

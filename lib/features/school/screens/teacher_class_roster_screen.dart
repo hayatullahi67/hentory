@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/period_log_view.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../notifications/notification_bell_button.dart';
 import '../../profile/widgets/profile_tab.dart';
@@ -19,9 +23,20 @@ class TeacherClassRosterScreen extends StatefulWidget {
 }
 
 class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
+  static const _logFilters = {'All': (null, null), 'Arrivals': ('arrival', 'success'), 'Releases': ('release', 'success'), 'Refused': (null, 'denied')};
+
   int _currentIndex = 0;
   int _version = 0;
+  String _logFilter = 'All';
+  String _logSearch = '';
+  Timer? _debounce;
   final _marker = GlobalKey<AttendanceMarkerState>();
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,11 +74,41 @@ class _TeacherClassRosterScreenState extends State<TeacherClassRosterScreen> {
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StudentDetailScreen(studentId: student.id))),
               ),
             ),
-            PagedList<SchoolGateLogEntry>(
-              reloadKey: _version,
-              header: const SectionLabel('ARRIVALS AND PICKUPS FOR YOUR CLASS'),
-              load: (page) => SchoolApi.instance.logs(page: page),
-              empty: const EmptyState(icon: Icons.history_rounded, title: 'Nothing yet'),
+            PeriodLogView<SchoolGateLogEntry>(
+              reloadKey: '$_logFilter|$_logSearch|$_version',
+              load: (page) {
+                final (action, result) = _logFilters[_logFilter]!;
+                return SchoolApi.instance.logs(
+                  action: action,
+                  result: result,
+                  search: _logSearch.isEmpty ? null : _logSearch,
+                  page: page,
+                );
+              },
+              timeOf: (log) => log.time,
+              searchBar: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Search student name or code',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) {
+                  _debounce?.cancel();
+                  _debounce = Timer(const Duration(milliseconds: 400), () {
+                    if (mounted) setState(() => _logSearch = value.trim());
+                  });
+                },
+              ),
+              filterRow: FilterChips(
+                labels: _logFilters.keys.toList(),
+                selected: _logFilter,
+                onSelected: (f) => setState(() => _logFilter = f),
+              ),
+              buildStats: (items) => [
+                PeriodStat('In', items.where((l) => !l.isDenied && !l.isRelease).length, AppColors.success),
+                PeriodStat('Out', items.where((l) => !l.isDenied && l.isRelease).length, AppColors.textSecondary),
+                PeriodStat('Refused', items.where((l) => l.isDenied).length, AppColors.error),
+              ],
+              emptyTitle: 'Nothing recorded',
               itemBuilder: (context, log) => SchoolGateLogTile(log: log),
             ),
             ProfileTab(

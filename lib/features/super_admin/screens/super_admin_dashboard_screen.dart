@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/constants/enums.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/list_ui.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../estate/data/estate_models.dart' show formatMoment;
@@ -265,6 +266,30 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
                 Expanded(child: StatsCard(label: 'Sign-ins', value: n((d) => d.signInsToday), subtext: 'Today')),
               ],
             ),
+            if (dashboard != null) ...[
+              const SizedBox(height: 18),
+              StatsBarChartCard(
+                title: 'Organisations by Type',
+                subtitle: '${dashboard.organizationsTotal} total • ${dashboard.organizationsPending} pending',
+                bars: [
+                  BarDatum(label: 'Estates', value: counts(OrganizationType.estate)?.total ?? 0, color: AppColors.brandRed),
+                  BarDatum(label: 'Schools', value: counts(OrganizationType.school)?.total ?? 0, color: AppColors.success),
+                  BarDatum(label: 'Events', value: counts(OrganizationType.event)?.total ?? 0, color: AppColors.pending),
+                ],
+              ),
+              const SizedBox(height: 14),
+              DatedActivityChartCard<PlatformGateEntry>(
+                title: 'Platform Gate Statistics',
+                reloadKey: _version,
+                load: (page) => AdminApi.instance.gateLogs(page: page),
+                timeOf: (entry) => entry.time,
+                buildBars: (items) => [
+                  BarDatum(label: 'Entries', value: items.where((e) => !e.isDenied && e.action == 'entry').length, color: AppColors.success),
+                  BarDatum(label: 'Exits', value: items.where((e) => !e.isDenied && e.action == 'exit').length, color: AppColors.pending),
+                  BarDatum(label: 'Refused', value: items.where((e) => e.isDenied).length, color: AppColors.error),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: 24),
           SectionLabel(

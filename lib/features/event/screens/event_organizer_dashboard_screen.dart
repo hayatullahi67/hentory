@@ -6,6 +6,7 @@ import '../../../core/models/account_models.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/code_scanner_screen.dart';
 import '../../../core/widgets/picker_sheet.dart';
+import '../../../core/widgets/stats_charts.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../auth/auth_flow.dart';
 import '../../auth/forgot_password_screen.dart';
@@ -186,6 +187,19 @@ class _EventOrganizerDashboardScreenState extends State<EventOrganizerDashboardS
             ],
             const SizedBox(height: 16),
             AppButton(text: 'Create a New Event', icon: Icons.add_rounded, isSecondary: true, onPressed: _newEvent),
+            if (focus != null) ...[
+              const SizedBox(height: 20),
+              DatedActivityChartCard<DoorLogEntry>(
+                title: 'Door Check-in Statistics',
+                reloadKey: '$_version|${focus.id}',
+                load: (page) => EventApi.instance.doorLogs(focus.id, page: page),
+                timeOf: (log) => log.time,
+                buildBars: (items) => [
+                  BarDatum(label: 'Checked In', value: items.where((l) => !l.isDenied && !l.isUndo).length, color: AppColors.success),
+                  BarDatum(label: 'Refused', value: items.where((l) => l.isDenied).length, color: AppColors.error),
+                ],
+              ),
+            ],
           ],
         ],
       ),
