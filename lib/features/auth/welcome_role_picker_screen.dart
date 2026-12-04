@@ -24,17 +24,17 @@ class WelcomeRolePickerScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 24),
-                        // Premium Minimal Branding Logo (Mockup 1)
+                        // Hentory App Logo
                         Center(
                           child: Container(
-                            height: 92,
-                            width: 92,
+                            height: 120,
+                            width: 120,
                             decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              shape: BoxShape.circle,
+                              color: Colors.black,
+                              borderRadius: BorderRadius.circular(26),
                               border: Border.all(
-                                color: AppColors.brandRed,
-                                width: 2.0,
+                                color: AppColors.brandRed.withValues(alpha: 0.45),
+                                width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
@@ -44,11 +44,8 @@ class WelcomeRolePickerScreen extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            child: const Icon(
-                              Icons.radar_rounded,
-                              color: AppColors.brandRed,
-                              size: 48,
-                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.asset('assets/images/hentory_logo.png', fit: BoxFit.cover),
                           ),
                         ),
                         const SizedBox(height: 28),

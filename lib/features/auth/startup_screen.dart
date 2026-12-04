@@ -51,14 +51,15 @@ class _StartupScreenState extends State<StartupScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  height: 92,
-                  width: 92,
+                  height: 112,
+                  width: 112,
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.brandRed, width: 2),
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppColors.brandRed.withValues(alpha: 0.45), width: 1.5),
                   ),
-                  child: const Icon(Icons.radar_rounded, color: AppColors.brandRed, size: 48),
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset('assets/images/hentory_logo.png', fit: BoxFit.cover),
                 ),
                 const SizedBox(height: 28),
                 if (_problem == null)
